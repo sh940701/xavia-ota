@@ -31,8 +31,10 @@ Development requires Docker running (for the PostgreSQL container). The `npm run
 | `releases` | Lists all releases with metadata |
 | `rollback` | Creates rollback by copying a previous release with new timestamp |
 | `login` | Password auth against ADMIN_PASSWORD env var |
+| `logout` | Clears the admin session cookie |
 | `tracking/all` | Aggregated download metrics |
 | `tracking/[release_id]` | Per-release download metrics |
+| `health` | Liveness for the MIG/LB health check (no storage/DB dependency) |
 
 ### Core Abstractions (`apiUtils/`)
 
@@ -53,7 +55,7 @@ Development requires Docker running (for the PostgreSQL container). The `npm run
 - `/dashboard` - Metrics cards (total releases, downloads by platform)
 - `/releases` - Release table with rollback actions
 
-Auth is client-side only: `localStorage.isAuthenticated` checked by `ProtectedRoute` component.
+Auth is a server-side HMAC-signed session cookie (`xavia_admin_session`, `apiUtils/helpers/AuthHelper.ts`): `/api/login` sets it, `/api/logout` clears it, admin APIs (`releases`, `rollback`, `tracking/*`) call `requireAdminApiAuth`, and the `dashboard`/`releases` pages use `requireAdminPageAuth`. Signing secret: `ADMIN_SESSION_SECRET` (falls back to `ADMIN_PASSWORD`). `ProtectedRoute` is a pass-through.
 
 ### Database Schema
 
