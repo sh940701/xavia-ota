@@ -31,6 +31,14 @@ describe('UpdateHelper latest release lookup', () => {
     expect(storage.fileExists).not.toHaveBeenCalled();
   });
 
+  it('ignores a zip that is not named after a stamp', async () => {
+    storage.listFiles.mockResolvedValue([{ name: 'backup.zip' }, { name: '20261222051033.zip' }]);
+    await expect(latest()).resolves.toBe('updates/2.9.1/20261222051033');
+
+    storage.listFiles.mockResolvedValue([{ name: 'backup.zip' }]);
+    await expect(latest('2.9.2')).rejects.toThrow(NoUpdateAvailableError);
+  });
+
   it('remembers for 10 seconds that there is no zip', async () => {
     storage.listFiles.mockResolvedValue([]);
     await expect(latest()).rejects.toThrow(NoUpdateAvailableError);

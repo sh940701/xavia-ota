@@ -61,7 +61,7 @@ export class UpdateHelper {
     const updatesDirectoryForRuntimeVersion = `updates/${runtimeVersion}`;
 
     const zipFiles = (await storage.listFiles(updatesDirectoryForRuntimeVersion))
-      .filter((file) => file.name.endsWith('.zip'))
+      .filter((file) => file.name.endsWith('.zip') && ReleaseHelper.isStamp(file.name.slice(0, -4)))
       .sort((a, b) => parseInt(b.name.split('.')[0], 10) - parseInt(a.name.split('.')[0], 10));
 
     if (!zipFiles.length) {
