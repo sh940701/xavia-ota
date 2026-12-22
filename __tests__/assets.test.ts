@@ -125,13 +125,10 @@ describe('Assets API', () => {
       expect(res.getHeader('cache-control')).toBeUndefined();
     });
 
-    it.each([
-      '../x',
-      '',
-      '2026122205103',
-      '202612220510330',
-      ['20261222051033', '20261222051033'],
-    ])('rejects release %p without reading storage', async (release) => {
+    const stamp = '20261222051033';
+    const invalid = ['../x', '', '2026122205103', '202612220510330', [stamp, stamp]];
+
+    it.each(invalid)('rejects release %p without reading storage', async (release) => {
       const res = await request({ release });
 
       expect(res._getStatusCode()).toBe(400);
