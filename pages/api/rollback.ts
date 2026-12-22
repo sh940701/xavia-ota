@@ -66,8 +66,11 @@ export default async function rollbackHandler(req: NextApiRequest, res: NextApiR
       runtimeVersion,
       timestamp: moment().utc().toString(),
       commitHash,
-      commitMessage:
-        typeof commitMessage === 'string' ? commitMessage.slice(0, 255) : commitMessage,
+      // The column is NOT NULL, and the copy above has already gone live.
+      commitMessage: (
+        (typeof commitMessage === 'string' && commitMessage) ||
+        'No message provided'
+      ).slice(0, 255),
       updateId,
     });
 

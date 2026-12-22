@@ -151,6 +151,34 @@ describe('Rollback API', () => {
     expect(mockDatabase.createRelease.mock.calls[0][0].commitMessage).toHaveLength(255);
   });
 
+  it.each([undefined, 123, ''])(
+    'should record a default commit message for %p',
+    async (commitMessage) => {
+      (ZipHelper.getFileFromZip as jest.Mock).mockResolvedValue(Buffer.from('{}'));
+      (StorageFactory.getStorage as jest.Mock).mockReturnValue({
+        fileExists: jest.fn().mockResolvedValue(false),
+        copyFile: jest.fn(),
+      });
+      const mockDatabase = { createRelease: jest.fn().mockResolvedValue(true) };
+      (DatabaseFactory.getDatabase as jest.Mock).mockReturnValue(mockDatabase);
+
+      const { req, res } = createMocks({
+        method: 'POST',
+        headers: { cookie: buildAuthCookie() },
+        body: {
+          path: 'updates/1.0.0/20261201000000.zip',
+          runtimeVersion: '1.0.0',
+          commitHash: 'abc123',
+          commitMessage,
+        },
+      });
+      await rollbackHandler(req, res);
+
+      expect(res._getStatusCode()).toBe(200);
+      expect(mockDatabase.createRelease.mock.calls[0][0].commitMessage).toBe('No message provided');
+    }
+  );
+
   it('should invalidate the latest release cache once the zip is copied', async () => {
     (ZipHelper.getFileFromZip as jest.Mock).mockResolvedValue(Buffer.from('{}'));
     const mockStorage = {
