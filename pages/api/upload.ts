@@ -56,7 +56,13 @@ export default async function uploadHandler(req: NextApiRequest, res: NextApiRes
 
     // Store the zipped file as is
     const zipContent = fs.readFileSync(file.filepath);
-    const zipFolder = new AdmZip(file.filepath);
+    let zipFolder: AdmZip;
+    try {
+      zipFolder = new AdmZip(file.filepath);
+    } catch {
+      res.status(400).json({ error: 'Invalid zip file.' });
+      return;
+    }
     let metadataJsonFile: Buffer;
     let fileMetadata;
     try {
@@ -67,10 +73,8 @@ export default async function uploadHandler(req: NextApiRequest, res: NextApiRes
       return;
     }
 
-    if (
-      typeof fileMetadata?.ios?.bundle !== 'string' ||
-      typeof fileMetadata?.android?.bundle !== 'string'
-    ) {
+    const isBundle = (bundle: unknown) => typeof bundle === 'string' && bundle !== '';
+    if (!isBundle(fileMetadata?.ios?.bundle) || !isBundle(fileMetadata?.android?.bundle)) {
       res.status(400).json({ error: 'Update must contain both ios and android bundles' });
       return;
     }

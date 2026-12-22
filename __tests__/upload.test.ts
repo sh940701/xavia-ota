@@ -171,6 +171,11 @@ describe('Upload API', () => {
     ['only android', '{"fileMetadata":{"android":{"bundle":"android.js"}}}', BOTH_PLATFORMS],
     ['no metadata.json', null, 'Invalid update bundle'],
     ['metadata.json that is not JSON', 'not json', 'Invalid update bundle'],
+    [
+      'an empty bundle name',
+      '{"fileMetadata":{"ios":{"bundle":""},"android":{"bundle":"android.js"}}}',
+      BOTH_PLATFORMS,
+    ],
   ])('should reject a zip with %s and store nothing', async (_name, metadata, error) => {
     (formidable as unknown as jest.Mock).mockReturnValue({
       parse: jest.fn().mockResolvedValue([
@@ -252,6 +257,19 @@ describe('Upload API', () => {
   it('should cut a commit message to 255 characters', async () => {
     const { database } = await uploadWith(process.env.UPLOAD_KEY as string, 'm'.repeat(300));
     expect(database.createRelease.mock.calls[0][0].commitMessage).toHaveLength(255);
+  });
+
+  it('should return 400 for a file that is not a zip', async () => {
+    (AdmZip as unknown as jest.Mock).mockImplementationOnce(() => {
+      throw new Error('Invalid or unsupported zip format');
+    });
+
+    const { res, storage, database } = await uploadWith(process.env.UPLOAD_KEY as string);
+
+    expect(res._getStatusCode()).toBe(400);
+    expect(JSON.parse(res._getData())).toEqual({ error: 'Invalid zip file.' });
+    expect(storage.uploadFile).not.toHaveBeenCalled();
+    expect(database.createRelease).not.toHaveBeenCalled();
   });
 
   it('should return 400 for missing required fields', async () => {
