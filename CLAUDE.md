@@ -151,7 +151,7 @@ Deploying this version to an existing server (fitters-log included) changes the 
 - 400: missing field, wrong upload key, invalid `runtimeVersion`, not a zip, no readable `metadata.json`, no `ios` or no `android` bundle in `fileMetadata`, or no `expoconfig.json` or listed bundle file in the zip. Nothing is stored. An upload must contain both platforms.
 - 409: a release with the same second already exists; retry. This is check-then-write, so two requests in the same second can still both pass. `POST /api/rollback` answers 409 the same way.
 - A commit message longer than 255 characters is cut to 255, not rejected (`rollback` does the same).
-- 500 after the zip was stored (for example the database insert failed) leaves the zip in storage. Devices are still offered the stored zip, because it is newer than the latest recorded release (another instance can lag by up to 10 s), but its downloads are not tracked. Upload again.
+- 500 after the zip was stored (for example the database insert failed) leaves the zip in storage. Devices are still offered the stored zip, because it is newer than the latest recorded release (another instance can lag by up to 10 s, or longer while its storage listing fails or hangs), but its downloads are not tracked. Upload again.
 
 ### Caches
 
@@ -160,7 +160,7 @@ All caches are per process.
 - `ZIP_CACHE_MAX` (default 8; values below 1 or non-numbers mean 8) is the number of whole release zips kept in memory. A large app's zip can be about 50 MB (Syeong's release zip for runtime 2.8.2, ios + android, measured 51,455,994 bytes with `yarn ota:publish prod --dry-run` on 2026-12-22; the design spec's 24.4 MB was an earlier estimate), so plan for about `ZIP_CACHE_MAX` x zip size, plus the other two caches.
 - Built manifests and gzipped launch bundles each keep up to `2 x ZIP_CACHE_MAX` entries. Only launch bundles are gzipped.
 - The latest release per runtime is remembered for 10 seconds. Upload and rollback drop it at once in the process that handled them.
-- After the 10 seconds, one storage listing per runtime refreshes it. If the listing fails or takes more than 2 s, the last known answer (including "no release") is served; with none known, the request fails. Upload and rollback discard the known answer too.
+- After the 10 seconds, one storage listing per runtime refreshes it. If the listing fails or takes more than 2 s, the last known answer (including "no release") is served; with none known, the request fails. Upload and rollback discard the known answer too, but only in the process that handled them. The known answer has no maximum age: another instance keeps serving the previous release (after a rollback, the bad one) until one of its listings succeeds or it restarts.
 
 ### Behind a load balancer
 
