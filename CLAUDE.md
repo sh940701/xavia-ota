@@ -53,7 +53,7 @@ Development requires Docker running (for the PostgreSQL container). The `npm run
 
 - `/` - Login page (password checked against ADMIN_PASSWORD env var)
 - `/dashboard` - Metrics cards (total releases, downloads by platform)
-- `/releases` - Release table with rollback actions
+- `/releases` - Release table with rollback actions. "Active" is the latest stamp of each runtime (the rule the manifest uses); Rollback is hidden there. "Update ID" shows the first 8 characters of the id devices report; see "Upgrading an existing deployment" for older rows.
 
 Auth is a server-side HMAC-signed session cookie (`xavia_admin_session`, `apiUtils/helpers/AuthHelper.ts`): `/api/login` sets it, `/api/logout` clears it, admin APIs (`releases`, `rollback`, `tracking/*`) call `requireAdminApiAuth`, and the `dashboard`/`releases` pages use `requireAdminPageAuth`. Signing secret: `ADMIN_SESSION_SECRET` (falls back to `ADMIN_PASSWORD`). `ProtectedRoute` is a pass-through.
 
@@ -150,7 +150,7 @@ Deploying this version to an existing server (fitters-log included) changes the 
 
 - 400: missing field, wrong upload key, invalid `runtimeVersion`, not a zip, no readable `metadata.json`, no `ios` or no `android` bundle in `fileMetadata`, or no `expoconfig.json` or listed bundle file in the zip. Nothing is stored. An upload must contain both platforms.
 - 409: a release with the same second already exists; retry. This is check-then-write, so two requests in the same second can still both pass. `POST /api/rollback` answers 409 the same way.
-- A commit message longer than 255 characters is cut to 255, not rejected (`rollback` does the same).
+- A commit message longer than 255 characters is cut to 255, not rejected. `rollback` stores `rollback to <source stamp>: <message>`, cut to 255 including the prefix.
 - 500 after the zip was stored (for example the database insert failed) leaves the zip in storage. Devices are still offered the stored zip, because it is newer than the latest recorded release (another instance can lag by up to 10 s, or longer while its storage listing fails or hangs), but its downloads are not tracked. Upload again.
 
 ### Caches
@@ -179,7 +179,7 @@ All caches are per process.
 1. Uploads must contain both `ios` and `android` bundles; check the publish script. Manifest, assets, upload and rollback all answer 400 for a `runtimeVersion` outside the pattern above, so an existing runtime with such a name stops getting updates. Check existing names first.
 2. `createdAt` and the update id now come from the release stamp, so deploying this version changes the latest release's id once. This applies to fitters-log too.
 3. Releases already in the database are not rewritten:
-   - Rows from an older server's upload hold the old id (hash of `metadata.json` only). A device (protocol 1) reporting that id still gets `noUpdateAvailable` and does not download again, and so does one already holding the new id; other devices get the manifest with the new id.
+   - Rows from an older server's upload hold the old id (hash of `metadata.json` only). A device (protocol 1) reporting that id still gets `noUpdateAvailable` and does not download again, and so does one already holding the new id; other devices get the manifest with the new id. The dashboard's "Update ID" column shows the stored old id, so for these releases it does not match what devices report (fitters-log included).
    - Rows with a NULL `update_id` (written by an older server's rollback, or before the column existed, i.e. before commit ce693b1 of 2025-03-08) skip that shortcut. The server reads the zip and computes the new id, so a device holding the old id is sent the manifest. It does not download the release again: the old server's `createdAt` was the request time, later than the stamp, so the client declines the manifest and is sent it on each launch until the next publish. Content is unaffected.
 4. Asset URLs from older manifests have no `release` and are still served from the latest zip.
 5. Postgres only: the database user must own the existing tables, or every manifest request answers 500.
