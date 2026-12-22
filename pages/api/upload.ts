@@ -49,7 +49,23 @@ export default async function uploadHandler(req: NextApiRequest, res: NextApiRes
     // Store the zipped file as is
     const zipContent = fs.readFileSync(file.filepath);
     const zipFolder = new AdmZip(file.filepath);
-    const metadataJsonFile = await ZipHelper.getFileFromZip(zipFolder, 'metadata.json');
+    let metadataJsonFile: Buffer;
+    let fileMetadata;
+    try {
+      metadataJsonFile = await ZipHelper.getFileFromZip(zipFolder, 'metadata.json');
+      ({ fileMetadata } = JSON.parse(metadataJsonFile.toString()));
+    } catch {
+      res.status(400).json({ error: 'Invalid update bundle' });
+      return;
+    }
+
+    if (
+      typeof fileMetadata?.ios?.bundle !== 'string' ||
+      typeof fileMetadata?.android?.bundle !== 'string'
+    ) {
+      res.status(400).json({ error: 'Update must contain both ios and android bundles' });
+      return;
+    }
 
     const updateId = ReleaseHelper.updateId(metadataJsonFile, timestamp);
 

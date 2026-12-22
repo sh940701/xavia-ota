@@ -15,6 +15,8 @@ jest.mock('../apiUtils/helpers/ZipHelper');
 jest.mock('formidable');
 jest.mock('adm-zip');
 
+const BOTH_PLATFORMS = 'Update must contain both ios and android bundles';
+
 describe('Upload API', () => {
   beforeEach(() => {
     jest.clearAllMocks();
@@ -53,7 +55,9 @@ describe('Upload API', () => {
     (AdmZip as unknown as jest.Mock).mockImplementation(() => mockZipFolder);
 
     // Mock ZipHelper
-    const mockMetadataContent = Buffer.from('{"version":"1.0.0"}');
+    const mockMetadataContent = Buffer.from(
+      '{"version":"1.0.0","fileMetadata":{"ios":{"bundle":"ios.js"},"android":{"bundle":"android.js"}}}'
+    );
     (ZipHelper.getFileFromZip as jest.Mock).mockResolvedValue(mockMetadataContent);
 
     // Mock storage and database
@@ -91,7 +95,9 @@ describe('Upload API', () => {
   });
 
   it('should give the same zip a new update id on every upload', async () => {
-    const metadata = Buffer.from('{"version":"1.0.0"}');
+    const metadata = Buffer.from(
+      '{"version":"1.0.0","fileMetadata":{"ios":{"bundle":"ios.js"},"android":{"bundle":"android.js"}}}'
+    );
     (formidable as unknown as jest.Mock).mockReturnValue({
       parse: jest.fn().mockResolvedValue([
         {
@@ -125,6 +131,42 @@ describe('Upload API', () => {
     expect(first.updateId).toBe(ReleaseHelper.updateId(metadata, '20261222051033'));
     expect(second.updateId).toBe(ReleaseHelper.updateId(metadata, '20261222051034'));
     expect(first.updateId).not.toBe(second.updateId);
+  });
+
+  it.each([
+    ['only ios', '{"fileMetadata":{"ios":{"bundle":"ios.js"}}}', BOTH_PLATFORMS],
+    ['only android', '{"fileMetadata":{"android":{"bundle":"android.js"}}}', BOTH_PLATFORMS],
+    ['no metadata.json', null, 'Invalid update bundle'],
+    ['metadata.json that is not JSON', 'not json', 'Invalid update bundle'],
+  ])('should reject a zip with %s and store nothing', async (_name, metadata, error) => {
+    (formidable as unknown as jest.Mock).mockReturnValue({
+      parse: jest.fn().mockResolvedValue([
+        {
+          uploadKey: [process.env.UPLOAD_KEY],
+          runtimeVersion: ['1.0.0'],
+          commitHash: ['abc123'],
+        },
+        { file: [{ filepath: 'test.zip' }] },
+      ]),
+    });
+    jest.spyOn(fs, 'readFileSync').mockReturnValue(Buffer.from('test file content'));
+    if (metadata === null) {
+      (ZipHelper.getFileFromZip as jest.Mock).mockRejectedValue(new Error('File not found in zip'));
+    } else {
+      (ZipHelper.getFileFromZip as jest.Mock).mockResolvedValue(Buffer.from(metadata));
+    }
+    const mockStorage = { uploadFile: jest.fn() };
+    const mockDatabase = { createRelease: jest.fn() };
+    (StorageFactory.getStorage as jest.Mock).mockReturnValue(mockStorage);
+    (DatabaseFactory.getDatabase as jest.Mock).mockReturnValue(mockDatabase);
+
+    const { req, res } = createMocks({ method: 'POST' });
+    await uploadHandler(req, res);
+
+    expect(res._getStatusCode()).toBe(400);
+    expect(JSON.parse(res._getData())).toEqual({ error });
+    expect(mockStorage.uploadFile).not.toHaveBeenCalled();
+    expect(mockDatabase.createRelease).not.toHaveBeenCalled();
   });
 
   it('should return 400 for missing required fields', async () => {
