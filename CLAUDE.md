@@ -44,7 +44,7 @@ Development requires Docker running (for the PostgreSQL container). The `npm run
 
 **Helpers** (`apiUtils/helpers/`):
 - `UpdateHelper` - Resolves latest update paths, builds manifests, handles rollback/no-update directives
-- `ZipHelper` - Caches and extracts zip files (5-min TTL cache)
+- `ZipHelper` - Caches and extracts zip files (LRU of `ZIP_CACHE_MAX` release zips, no TTL)
 - `ConfigHelper` - Extracts expo config from zip bundles
 - `HashHelper` - SHA256/MD5 hashing, RSA-SHA256 signing, UUID conversion
 - `DictionaryHelper` - Structured headers dictionary conversion
@@ -94,7 +94,7 @@ Jest 27 with `next/jest`. Test files in `__tests__/`. Environment setup in `.jes
 ## Docker
 
 - **Dev DB**: `containers/database/docker-compose.yml` - PostgreSQL 14 with schema auto-init
-- **Dockerfile**: Multi-stage Node 18-alpine build with standalone output; container listens on internal port 3000 (`EXPOSE 3000`, `CMD ["node", "server.js"]`)
+- **`dockerfile`**: Multi-stage Node 22-alpine build with standalone output; `npm ci` in the builder, the runner runs as the `node` user and listens on `0.0.0.0:3000` (`EXPOSE 3000`, `CMD ["node", "server.js"]`)
 
 ## Deployment (fitters-log / GCP)
 
@@ -108,6 +108,74 @@ Jest 27 with `next/jest`. Test files in `__tests__/`. Environment setup in `.jes
 - **Storage backend**: GCS via `apiUtils/storage/GCSStorage.ts`, which requires `GCP_BUCKET_NAME`. **Database backend**: Supabase via `apiUtils/database/SupabaseDatabase.ts` (`SUPABASE_URL` + `SUPABASE_API_KEY`).
 - **`dev` tier is LIVE**: `ota-dev.fitters-log.com` runs on the dev MIG (infra-gcp `dev` workspace); prod = `ota.fitters-log.com`.
 - **Publishing OTA updates** (from `fitters-log-app`): `./scripts/publish-ota.sh` HTTPS-POSTs the bundle to `/api/upload`, authenticated by `UPLOAD_KEY` (must match the `ota-upload-key` secret). DB caps `commit_message` at `varchar(255)`.
+
+## Deployment (Syeong / GCP)
+
+A second deployment of the same image: GCS storage and Postgres (Cloud SQL), one project per `<env>` (`dev`, `prod`). Infrastructure is defined in `syeong-infra-gcp`.
+
+### Environment
+
+- `HOST` - `https://ota.syeong.com` (prod), `https://ota-dev.syeong.com` (dev)
+- `BLOB_STORAGE_TYPE=gcs`, `GCP_BUCKET_NAME`
+- `DB_TYPE=postgres`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `POSTGRES_HOST`, `POSTGRES_PORT`
+- `UPLOAD_KEY`, `PRIVATE_KEY_BASE_64`, `ADMIN_PASSWORD`, `ADMIN_SESSION_SECRET`
+- `NODE_ENV=production`
+- Optional: `ZIP_CACHE_MAX`, `KEEP_ALIVE_TIMEOUT` (see "Server behavior")
+
+### Build and roll out
+
+```bash
+gcloud builds submit --project=syeong-<env> --config=cloudbuild.yaml \
+  --substitutions=SHORT_SHA=$(git rev-parse --short HEAD),_REGION=us-central1,_AR_REPO=us-central1-docker.pkg.dev/syeong-<env>/syeong-ota-<env>,_MIG_NAME=syeong-ota-mig-<env> .
+```
+
+## Server behavior
+
+### Releases and updates
+
+- A release is one zip, `updates/<runtimeVersion>/<stamp>.zip`; the stamp is the UTC upload (or rollback) time, `YYYYMMDDHHmmss`.
+- The manifest `createdAt` is the stamp in ISO form, so the same release always answers the same value.
+- The update id is `sha256(metadata.json bytes + "\n" + stamp)` formatted as a UUID. Uploading the same bundle again, or rolling back to it, gives a new id.
+- `runtimeVersion` must match `^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`.
+- Manifest asset URLs carry `release=<stamp>` and are served from that zip with `Cache-Control: public, max-age=31536000, immutable`. A URL without `release` is served from the latest zip, without that header. A `release` that is not 14 digits gets 400.
+- Manifests are sent with `cache-control: private, max-age=0`.
+
+### Upload answers (`POST /api/upload`)
+
+- 400: missing field, wrong upload key, invalid `runtimeVersion`, not a zip, no readable `metadata.json`, or no `ios` or no `android` bundle in `fileMetadata`. Nothing is stored. An upload must contain both platforms.
+- 409: a release with the same second already exists; retry. This is check-then-write, so two requests in the same second can still both pass.
+- A commit message longer than 255 characters is cut to 255, not rejected (`rollback` does the same).
+- 500 after the zip was stored (for example the database insert failed) leaves the zip in storage, and storage is what decides the latest release.
+
+### Caches
+
+All caches are per process.
+
+- `ZIP_CACHE_MAX` (default 8; values below 1 or non-numbers mean 8) is the number of whole release zips kept in memory. A large app's zip can be about 50 MB, so plan for about `ZIP_CACHE_MAX` x zip size, plus the other two caches.
+- Built manifests and gzipped launch bundles each keep up to `2 x ZIP_CACHE_MAX` entries. Only launch bundles are gzipped.
+- The latest release per runtime is remembered for 10 seconds. Upload and rollback drop it at once in the process that handled them.
+
+### Behind a load balancer
+
+`KEEP_ALIVE_TIMEOUT` (milliseconds) sets the server's HTTP keep-alive timeout. Google's load balancers keep idle backend connections for 600 seconds, so set it above `600000` (for example `620000`); otherwise the server can close a connection the load balancer is about to reuse.
+
+### Postgres
+
+- One pool per process: at most 5 connections, 2 s connect timeout (not a query timeout).
+- The first query creates the two tables and indexes if missing and runs `ALTER TABLE releases ADD COLUMN IF NOT EXISTS update_id`. There is no manual schema step; a failure is retried by the next query.
+- The database user must be able to create these tables, and must own them if they already exist (Postgres checks ownership for `ALTER TABLE` even when the column is there).
+- If the release lookup fails, `/api/manifest` answers 500. `/api/health` does not touch the database, so it stays 200.
+
+## Upgrading an existing deployment
+
+1. Uploads must contain both `ios` and `android` bundles, and `runtimeVersion` must match the pattern above. Check the publish script and existing runtime version names.
+2. `createdAt` and the update id now come from the release stamp, so deploying this version changes the latest release's id once. This applies to fitters-log too.
+3. Releases already in the database are not rewritten:
+   - Rows from an older server's upload hold the old id (hash of `metadata.json` only). A device (protocol 1) reporting that id still gets `noUpdateAvailable` and does not download again; any other device gets the manifest with the new id.
+   - Rows with a NULL `update_id` (an older server's rollback wrote none) skip that shortcut. The server reads the zip and computes the new id, so a device holding the old id gets the same release once more.
+4. Asset URLs from older manifests have no `release` and are still served from the latest zip.
+5. Postgres only: the database user must own the existing tables, or every manifest request answers 500.
+6. The container now runs as the `node` user (uid 1000). A mounted `local-releases` volume must be writable by it.
 
 ## Conventions
 
