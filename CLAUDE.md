@@ -145,15 +145,15 @@ Deploying this version to an existing server (fitters-log included) changes the 
 ### Upload answers (`POST /api/upload`)
 
 - 400: missing field, wrong upload key, invalid `runtimeVersion`, not a zip, no readable `metadata.json`, or no `ios` or no `android` bundle in `fileMetadata`. Nothing is stored. An upload must contain both platforms.
-- 409: a release with the same second already exists; retry. This is check-then-write, so two requests in the same second can still both pass.
+- 409: a release with the same second already exists; retry. This is check-then-write, so two requests in the same second can still both pass. `POST /api/rollback` answers 409 the same way.
 - A commit message longer than 255 characters is cut to 255, not rejected (`rollback` does the same).
-- 500 after the zip was stored (for example the database insert failed) leaves the zip in storage, and storage is what decides the latest release.
+- 500 after the zip was stored (for example the database insert failed) leaves the zip in storage. Devices already on the previous recorded release do not get it, other devices do, and its downloads are not tracked. Upload again.
 
 ### Caches
 
 All caches are per process.
 
-- `ZIP_CACHE_MAX` (default 8; values below 1 or non-numbers mean 8) is the number of whole release zips kept in memory. A large app's zip can be about 50 MB, so plan for about `ZIP_CACHE_MAX` x zip size, plus the other two caches.
+- `ZIP_CACHE_MAX` (default 8; values below 1 or non-numbers mean 8) is the number of whole release zips kept in memory. A large app's zip can be about 50 MB (Syeong's release zip for runtime 2.8.2, ios + android, measured 51,455,994 bytes with `yarn ota:publish prod --dry-run` on 2026-12-22; the design spec's 24.4 MB was an earlier estimate), so plan for about `ZIP_CACHE_MAX` x zip size, plus the other two caches.
 - Built manifests and gzipped launch bundles each keep up to `2 x ZIP_CACHE_MAX` entries. Only launch bundles are gzipped.
 - The latest release per runtime is remembered for 10 seconds. Upload and rollback drop it at once in the process that handled them.
 
@@ -173,8 +173,8 @@ All caches are per process.
 1. Uploads must contain both `ios` and `android` bundles; check the publish script. Manifest, assets, upload and rollback all answer 400 for a `runtimeVersion` outside the pattern above, so an existing runtime with such a name stops getting updates. Check existing names first.
 2. `createdAt` and the update id now come from the release stamp, so deploying this version changes the latest release's id once. This applies to fitters-log too.
 3. Releases already in the database are not rewritten:
-   - Rows from an older server's upload hold the old id (hash of `metadata.json` only). A device (protocol 1) reporting that id still gets `noUpdateAvailable` and does not download again; any other device gets the manifest with the new id.
-   - Rows with a NULL `update_id` (an older server's rollback wrote none) skip that shortcut. The server reads the zip and computes the new id, so a device holding the old id gets the same release once more.
+   - Rows from an older server's upload hold the old id (hash of `metadata.json` only). A device (protocol 1) reporting that id still gets `noUpdateAvailable` and does not download again, and so does one already holding the new id; other devices get the manifest with the new id.
+   - Rows with a NULL `update_id` (written by an older server's rollback, or before the column existed, i.e. before commit ce693b1 of 2025-03-08) skip that shortcut. The server reads the zip and computes the new id, so a device holding the old id gets the same release once more.
 4. Asset URLs from older manifests have no `release` and are still served from the latest zip.
 5. Postgres only: the database user must own the existing tables, or every manifest request answers 500.
 6. The container now runs as the `node` user (uid 1000). A mounted `local-releases` volume must be writable by it.
