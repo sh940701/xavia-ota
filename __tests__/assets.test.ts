@@ -244,6 +244,22 @@ describe('Assets API', () => {
       expect(res._getBuffer()).toEqual(bundle);
     });
 
+    it.each(['gzip;q=0', 'br, gzip; q=0.000', 'GZIP;Q=0.0, br', 'br'])(
+      'does not compress for %p',
+      async (acceptEncoding) => {
+        const res = await request('b.js', acceptEncoding);
+
+        expect(res.getHeader('content-encoding')).toBeUndefined();
+        expect(res._getBuffer()).toEqual(bundle);
+      }
+    );
+
+    it.each(['gzip;q=0.5', 'gzip;q=1.0', 'deflate, gzip'])('compresses for %p', async (header) => {
+      const res = await request('b.js', header);
+
+      expect(res.getHeader('content-encoding')).toBe('gzip');
+    });
+
     it('does not compress other assets', async () => {
       const res = await request('assets/abc', 'gzip');
 

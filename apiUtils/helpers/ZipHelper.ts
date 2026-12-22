@@ -6,24 +6,18 @@ import { StorageFactory } from '../storage/StorageFactory';
 export class FileNotFoundInZipError extends Error {}
 
 export class ZipHelper {
-  // A release zip never changes, so there is no TTL. The promise is kept so that
-  // concurrent requests share one download.
-  private static zipCache = new LruCache<Promise<AdmZip>>(releaseCacheSize);
+  // A release zip never changes, so there is no TTL.
+  private static zipCache = new LruCache<AdmZip>(releaseCacheSize);
 
   static resetCacheForTest(): void {
     this.zipCache.clear();
   }
 
-  static async getZipFromStorage(updateBundlePath: string): Promise<AdmZip> {
-    let zip = this.zipCache.get(updateBundlePath);
-    if (!zip) {
-      zip = StorageFactory.getStorage()
-        .downloadFile(`${updateBundlePath}.zip`)
-        .then((buffer) => new AdmZip(buffer));
-      this.zipCache.set(updateBundlePath, zip);
-      zip.catch(() => this.zipCache.delete(updateBundlePath));
-    }
-    return zip;
+  static getZipFromStorage(updateBundlePath: string): Promise<AdmZip> {
+    return this.zipCache.getOrLoad(updateBundlePath, async () => {
+      const storage = StorageFactory.getStorage();
+      return new AdmZip(await storage.downloadFile(`${updateBundlePath}.zip`));
+    });
   }
 
   static async getFileFromZip(zip: AdmZip, filePath: string): Promise<Buffer> {

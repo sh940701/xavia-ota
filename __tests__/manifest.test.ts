@@ -414,6 +414,25 @@ describe('Manifest API', () => {
       expect(createTracking).toHaveBeenCalledTimes(2);
     });
 
+    it('builds once for concurrent first requests', async () => {
+      (ConfigHelper.getExpoConfigAsync as jest.Mock).mockImplementation(
+        () => new Promise((resolve) => setTimeout(() => resolve({}), 5))
+      );
+
+      await Promise.all(Array.from({ length: 10 }, () => request()));
+
+      expect(ConfigHelper.getExpoConfigAsync).toHaveBeenCalledTimes(1);
+      expect(getAsset).toHaveBeenCalledTimes(2);
+      expect(sent()).toHaveLength(10);
+    });
+
+    it('does not remember a failed build', async () => {
+      (ConfigHelper.getExpoConfigAsync as jest.Mock).mockRejectedValueOnce(new Error('broken'));
+
+      expect((await request())._getStatusCode()).toBe(404);
+      expect((await request())._getStatusCode()).toBe(200);
+    });
+
     it('builds another platform separately', async () => {
       await request();
       await request({ 'expo-platform': 'android' });

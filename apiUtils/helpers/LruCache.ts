@@ -5,11 +5,33 @@ export const releaseCacheSize = (): number => {
   return size >= 1 ? size : 8;
 };
 
-/** A Map that forgets its least recently used entry beyond `max()` entries. */
+/**
+ * A Map that forgets its least recently used entry beyond `max()` entries.
+ * Loads in progress are kept apart, so a load that fails never evicts a good entry.
+ */
 export class LruCache<V> {
   private entries = new Map<string, V>();
+  private pending = new Map<string, Promise<V>>();
 
   constructor(private max: () => number) {}
+
+  /** The cached value, or the result of `load`, shared by everyone asking meanwhile. */
+  async getOrLoad(key: string, load: () => Promise<V>): Promise<V> {
+    const value = this.get(key);
+    if (value !== undefined) return value;
+
+    let pending = this.pending.get(key);
+    if (!pending) {
+      pending = load()
+        .then((loaded) => {
+          this.set(key, loaded);
+          return loaded;
+        })
+        .finally(() => this.pending.delete(key));
+      this.pending.set(key, pending);
+    }
+    return pending;
+  }
 
   get(key: string): V | undefined {
     const value = this.entries.get(key);
@@ -17,7 +39,7 @@ export class LruCache<V> {
     return value;
   }
 
-  set(key: string, value: V): void {
+  private set(key: string, value: V): void {
     this.entries.delete(key);
     this.entries.set(key, value);
     while (this.entries.size > this.max()) {
@@ -25,11 +47,8 @@ export class LruCache<V> {
     }
   }
 
-  delete(key: string): void {
-    this.entries.delete(key);
-  }
-
   clear(): void {
     this.entries.clear();
+    this.pending.clear();
   }
 }

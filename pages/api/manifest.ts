@@ -162,6 +162,64 @@ async function getTypeOfUpdateAsync(updateBundlePath: string): Promise<UpdateTyp
   return hasRollback ? UpdateType.ROLLBACK : UpdateType.NORMAL_UPDATE;
 }
 
+async function buildManifestAsync(
+  updateBundlePath: string,
+  runtimeVersion: string,
+  platform: string,
+  id: string,
+  metadata: Awaited<ReturnType<typeof UpdateHelper.getMetadataAsync>>
+): Promise<CachedManifest> {
+  const { metadataJson, createdAt } = metadata;
+  const expoConfig = await ConfigHelper.getExpoConfigAsync({
+    updateBundlePath,
+    runtimeVersion,
+  });
+  const platformSpecificMetadata = metadataJson.fileMetadata[platform];
+  const manifest = {
+    id,
+    createdAt,
+    runtimeVersion,
+    assets: await Promise.all(
+      (platformSpecificMetadata.assets as any[]).map((asset: any) =>
+        UpdateHelper.getAssetMetadataAsync({
+          updateBundlePath,
+          filePath: asset.path,
+          ext: asset.ext,
+          runtimeVersion,
+          platform,
+          isLaunchAsset: false,
+        })
+      )
+    ),
+    launchAsset: await UpdateHelper.getAssetMetadataAsync({
+      updateBundlePath,
+      filePath: platformSpecificMetadata.bundle,
+      isLaunchAsset: true,
+      runtimeVersion,
+      platform,
+      ext: null,
+    }),
+    metadata: {},
+    extra: {
+      expoClient: expoConfig,
+    },
+  };
+
+  const assetRequestHeaders: { [key: string]: object } = {};
+  [...manifest.assets, manifest.launchAsset].forEach((asset) => {
+    assetRequestHeaders[asset.key] = {
+      'test-header': 'test-header-value',
+    };
+  });
+
+  return {
+    manifest,
+    manifestString: JSON.stringify(manifest),
+    signature: null,
+    assetRequestHeaders,
+  };
+}
+
 async function putUpdateInResponseAsync(
   req: NextApiRequest,
   res: NextApiResponse,
@@ -172,11 +230,11 @@ async function putUpdateInResponseAsync(
 ): Promise<void> {
   const currentUpdateId = req.headers['expo-current-update-id'];
   const cacheKey = `${updateBundlePath}\n${platform}`;
-  let cached = manifestCache.get(cacheKey);
-  const metadata = cached
+  const known = manifestCache.get(cacheKey);
+  const metadata = known
     ? null
     : await UpdateHelper.getMetadataAsync({ updateBundlePath, runtimeVersion });
-  const updateId = cached ? cached.manifest.id : HashHelper.convertSHA256HashToUUID(metadata!.id);
+  const updateId = known ? known.manifest.id : HashHelper.convertSHA256HashToUUID(metadata!.id);
 
   // NoUpdateAvailable directive only supported on protocol version 1
   // for protocol version 0, serve most recent update as normal
@@ -185,58 +243,11 @@ async function putUpdateInResponseAsync(
     throw new NoUpdateAvailableError();
   }
 
-  if (!cached) {
-    const { metadataJson, createdAt } = metadata!;
-    const expoConfig = await ConfigHelper.getExpoConfigAsync({
-      updateBundlePath,
-      runtimeVersion,
-    });
-    const platformSpecificMetadata = metadataJson.fileMetadata[platform];
-    const manifest = {
-      id: updateId,
-      createdAt,
-      runtimeVersion,
-      assets: await Promise.all(
-        (platformSpecificMetadata.assets as any[]).map((asset: any) =>
-          UpdateHelper.getAssetMetadataAsync({
-            updateBundlePath,
-            filePath: asset.path,
-            ext: asset.ext,
-            runtimeVersion,
-            platform,
-            isLaunchAsset: false,
-          })
-        )
-      ),
-      launchAsset: await UpdateHelper.getAssetMetadataAsync({
-        updateBundlePath,
-        filePath: platformSpecificMetadata.bundle,
-        isLaunchAsset: true,
-        runtimeVersion,
-        platform,
-        ext: null,
-      }),
-      metadata: {},
-      extra: {
-        expoClient: expoConfig,
-      },
-    };
-
-    const assetRequestHeaders: { [key: string]: object } = {};
-    [...manifest.assets, manifest.launchAsset].forEach((asset) => {
-      assetRequestHeaders[asset.key] = {
-        'test-header': 'test-header-value',
-      };
-    });
-
-    cached = {
-      manifest,
-      manifestString: JSON.stringify(manifest),
-      signature: null,
-      assetRequestHeaders,
-    };
-    manifestCache.set(cacheKey, cached);
-  }
+  const cached =
+    known ??
+    (await manifestCache.getOrLoad(cacheKey, () =>
+      buildManifestAsync(updateBundlePath, runtimeVersion, platform, updateId, metadata!)
+    ));
 
   let signature = null;
   const expectSignatureHeader = req.headers['expo-expect-signature'];

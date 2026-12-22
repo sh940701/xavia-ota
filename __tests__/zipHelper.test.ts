@@ -67,6 +67,21 @@ describe('ZipHelper', () => {
       expect(downloaded()).toEqual(['a.zip']);
     });
 
+    it('keeps the good releases when requests for missing ones fail', async () => {
+      process.env.ZIP_CACHE_MAX = '2';
+      await ZipHelper.getZipFromStorage('a');
+      await ZipHelper.getZipFromStorage('b');
+
+      downloadFile.mockRejectedValue(new Error('not found'));
+      for (const path of ['x', 'y']) {
+        await expect(ZipHelper.getZipFromStorage(path)).rejects.toThrow('not found');
+      }
+      await ZipHelper.getZipFromStorage('a');
+      await ZipHelper.getZipFromStorage('b');
+
+      expect(downloaded()).toEqual(['a.zip', 'b.zip', 'x.zip', 'y.zip']);
+    });
+
     it('does not remember a failed download', async () => {
       downloadFile.mockRejectedValueOnce(new Error('storage down'));
 
