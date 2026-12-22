@@ -267,6 +267,24 @@ describe('UpdateHelper latest release when storage is slow or failing', () => {
     expect(storage.listFiles).toHaveBeenCalledTimes(2);
   });
 
+  it.each([
+    ['an old release known', true],
+    ['nothing known', false],
+  ])('still answers when every listing takes 3 s, with %s', async (_name, known) => {
+    if (known) await knowA();
+    storage.listFiles.mockImplementation(
+      () => new Promise((resolve) => setTimeout(() => resolve(zipB), 3000))
+    );
+
+    const results: ReturnType<typeof track>[] = [];
+    for (let second = 0; second < 120; second++) {
+      results.push(track(latest()));
+      await after(1000);
+    }
+
+    expect(results.filter((result) => result.value === B).length).toBeGreaterThanOrEqual(110);
+  });
+
   it('keeps sharing the newer listing when an older one settles', async () => {
     await knowA();
     let finishOld: (files: typeof zipA) => void = () => {};

@@ -32,13 +32,20 @@ const LATEST_MAX_ENTRIES = 200;
 
 export class UpdateHelper {
   // An entry older than the TTL is kept: it answers when storage is slow or failing.
-  private static latestCache = new Map<string, { path: string | null; at: number }>();
-  // The newest listing per runtime, while it runs. Only that one may write to latestCache.
+  // `at` is when the entry was written, `listedAt` when its listing started.
+  private static latestCache = new Map<
+    string,
+    { path: string | null; at: number; listedAt: number }
+  >();
+  // Raised by every upload and rollback. A listing started before one may not write afterwards.
+  private static invalidations = 0;
+  // The newest listing per runtime, while it runs, so that requests can share it.
   private static listings = new Map<string, { promise: Promise<string | null>; startedAt: number }>();
 
   static invalidateLatest(runtimeVersion: string): void {
+    this.invalidations++;
     this.latestCache.delete(runtimeVersion);
-    // A listing already running may predate the new release; it must not be cached or joined.
+    // A listing already running may predate the new release; it must not be joined.
     this.listings.delete(runtimeVersion);
   }
 
@@ -47,12 +54,12 @@ export class UpdateHelper {
     this.listings.clear();
   }
 
-  private static rememberLatest(runtimeVersion: string, path: string | null): void {
+  private static rememberLatest(runtimeVersion: string, path: string | null, listedAt: number): void {
     // Deleting first moves an updated runtime to the newest position.
     if (!this.latestCache.delete(runtimeVersion) && this.latestCache.size >= LATEST_MAX_ENTRIES) {
       this.latestCache.delete(this.latestCache.keys().next().value!);
     }
-    this.latestCache.set(runtimeVersion, { path, at: Date.now() });
+    this.latestCache.set(runtimeVersion, { path, at: Date.now(), listedAt });
   }
 
   private static async listLatestAsync(runtimeVersion: string): Promise<string | null> {
@@ -70,22 +77,28 @@ export class UpdateHelper {
 
   /**
    * Shares a running listing while it is younger than the deadline. An older one may be stuck, so a
-   * new one replaces it; the old one still updates the cache if it succeeds before being replaced.
+   * new one is started beside it. Any of them may write its result, so listings that are all slower
+   * than the deadline still reach the cache, but never over the result of a later-started one.
    */
   private static refreshLatest(runtimeVersion: string): Promise<string | null> {
     const running = this.listings.get(runtimeVersion);
     if (running && Date.now() - running.startedAt < DEADLINE_MS) return running.promise;
 
+    const startedAt = Date.now();
+    const { invalidations } = this;
     const isNewest = () => this.listings.get(runtimeVersion)?.promise === promise;
     const promise: Promise<string | null> = this.listLatestAsync(runtimeVersion)
       .then((path) => {
-        if (isNewest()) this.rememberLatest(runtimeVersion, path);
+        const cached = this.latestCache.get(runtimeVersion);
+        if (invalidations === this.invalidations && !(cached && cached.listedAt > startedAt)) {
+          this.rememberLatest(runtimeVersion, path, startedAt);
+        }
         return path;
       })
       .finally(() => {
         if (isNewest()) this.listings.delete(runtimeVersion);
       });
-    this.listings.set(runtimeVersion, { promise, startedAt: Date.now() });
+    this.listings.set(runtimeVersion, { promise, startedAt });
     return promise;
   }
 
