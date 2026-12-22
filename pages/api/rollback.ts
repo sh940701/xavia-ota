@@ -43,12 +43,14 @@ export default async function rollbackHandler(req: NextApiRequest, res: NextApiR
 
   try {
     const storage = StorageFactory.getStorage();
+    const sourcePath = path.replace(/\.zip$/, '');
+    const sourceStamp = sourcePath.split('/').pop();
 
     const timestamp = moment().utc().format('YYYYMMDDHHmmss');
     const newPath = `updates/${runtimeVersion}/${timestamp}.zip`;
 
     // Read the source before copying, so a bad source never becomes the latest release.
-    const zip = await ZipHelper.getZipFromStorage(path.replace(/\.zip$/, ''));
+    const zip = await ZipHelper.getZipFromStorage(sourcePath);
     const metadataJsonFile = await ZipHelper.getFileFromZip(zip, 'metadata.json');
     const updateId = ReleaseHelper.updateId(metadataJsonFile, timestamp);
 
@@ -67,10 +69,10 @@ export default async function rollbackHandler(req: NextApiRequest, res: NextApiR
       timestamp: moment().utc().toString(),
       commitHash,
       // The column is NOT NULL, and the copy above has already gone live.
-      commitMessage: (
-        (typeof commitMessage === 'string' && commitMessage) ||
-        'No message provided'
-      ).slice(0, 255),
+      // The prefix is how the dashboard list shows that a release is a rollback.
+      commitMessage: `rollback to ${sourceStamp}: ${
+        (typeof commitMessage === 'string' && commitMessage) || 'No message provided'
+      }`.slice(0, 255),
       updateId,
     });
 

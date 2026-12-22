@@ -126,6 +126,32 @@ describe('Rollback API', () => {
     expect(release.updateId).not.toBe(ReleaseHelper.updateId(metadata, '20261201000000'));
   });
 
+  it('should mark the release as a rollback of its source', async () => {
+    (ZipHelper.getFileFromZip as jest.Mock).mockResolvedValue(Buffer.from('{}'));
+    (StorageFactory.getStorage as jest.Mock).mockReturnValue({
+      fileExists: jest.fn().mockResolvedValue(false),
+      copyFile: jest.fn(),
+    });
+    const mockDatabase = { createRelease: jest.fn().mockResolvedValue(true) };
+    (DatabaseFactory.getDatabase as jest.Mock).mockReturnValue(mockDatabase);
+
+    const { req, res } = createMocks({
+      method: 'POST',
+      headers: { cookie: buildAuthCookie() },
+      body: {
+        path: 'updates/1.0.0/20261201000000.zip',
+        runtimeVersion: '1.0.0',
+        commitHash: 'abc123',
+        commitMessage: 'fix login',
+      },
+    });
+    await rollbackHandler(req, res);
+
+    expect(mockDatabase.createRelease.mock.calls[0][0].commitMessage).toBe(
+      'rollback to 20261201000000: fix login'
+    );
+  });
+
   it('should cut a commit message to 255 characters', async () => {
     (ZipHelper.getFileFromZip as jest.Mock).mockResolvedValue(Buffer.from('{}'));
     (StorageFactory.getStorage as jest.Mock).mockReturnValue({
@@ -148,7 +174,9 @@ describe('Rollback API', () => {
     await rollbackHandler(req, res);
 
     expect(res._getStatusCode()).toBe(200);
-    expect(mockDatabase.createRelease.mock.calls[0][0].commitMessage).toHaveLength(255);
+    const [[{ commitMessage }]] = mockDatabase.createRelease.mock.calls;
+    expect(commitMessage).toHaveLength(255);
+    expect(commitMessage.startsWith('rollback to 20261201000000: mmm')).toBe(true);
   });
 
   it.each([undefined, 123, ''])(
@@ -175,7 +203,9 @@ describe('Rollback API', () => {
       await rollbackHandler(req, res);
 
       expect(res._getStatusCode()).toBe(200);
-      expect(mockDatabase.createRelease.mock.calls[0][0].commitMessage).toBe('No message provided');
+      expect(mockDatabase.createRelease.mock.calls[0][0].commitMessage).toBe(
+        'rollback to 20261201000000: No message provided'
+      );
     }
   );
 
