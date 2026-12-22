@@ -8,7 +8,6 @@ import { Tables } from './DatabaseFactory';
 const logger = getLogger('postgres');
 
 // Same definitions as containers/database/schema/*.sql, safe to run on every start.
-// The ALTER is for tables created before update_id existed.
 const schemaQuery = () => `
   CREATE TABLE IF NOT EXISTS ${Tables.RELEASES} (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -19,7 +18,6 @@ const schemaQuery = () => `
     commit_message VARCHAR(255) NOT NULL,
     update_id VARCHAR(255)
   );
-  ALTER TABLE ${Tables.RELEASES} ADD COLUMN IF NOT EXISTS update_id VARCHAR(255);
   CREATE TABLE IF NOT EXISTS ${Tables.RELEASES_TRACKING} (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     release_id UUID NOT NULL REFERENCES ${Tables.RELEASES}(id),
@@ -47,14 +45,33 @@ export class PostgresDatabase implements DatabaseInterface {
       port: parseInt(process.env.POSTGRES_PORT ?? '5432', 10),
       max: 5,
       connectionTimeoutMillis: 2000,
+      // The server cancels a statement stuck on a lock; query_timeout covers a frozen server.
+      statement_timeout: 3000,
+      query_timeout: 4000,
     });
     // An idle connection that drops emits 'error'; unhandled, it ends the process.
     this.pool.on('error', (error) => logger.error(error));
   }
 
-  private async query(text: string, values?: unknown[]) {
+  private async ensureSchema(): Promise<void> {
     // One statement string, so Postgres applies it in one transaction.
-    this.schema ??= this.pool.query(schemaQuery()).catch((error) => {
+    await this.pool.query(schemaQuery());
+
+    // For tables created before update_id existed. ALTER takes an exclusive lock even when
+    // there is nothing to add, so it runs only when the column is missing.
+    const { rows } = await this.pool.query(`
+      SELECT 1 FROM information_schema.columns
+      WHERE table_schema = current_schema() AND table_name = '${Tables.RELEASES}' AND column_name = 'update_id'
+    `);
+    if (rows.length === 0) {
+      await this.pool.query(
+        `ALTER TABLE ${Tables.RELEASES} ADD COLUMN IF NOT EXISTS update_id VARCHAR(255)`
+      );
+    }
+  }
+
+  private async query(text: string, values?: unknown[]) {
+    this.schema ??= this.ensureSchema().catch((error) => {
       this.schema = null;
       throw error;
     });
