@@ -86,6 +86,15 @@ export default async function uploadHandler(req: NextApiRequest, res: NextApiRes
       return;
     }
 
+    // Without any of these every manifest request fails, and the zip would still hide the previous release.
+    const missing = ['expoconfig.json', fileMetadata.ios.bundle, fileMetadata.android.bundle].find(
+      (name) => !zipFolder.getEntry(name)
+    );
+    if (missing) {
+      res.status(400).json({ error: `Update is missing ${missing}` });
+      return;
+    }
+
     const updateId = ReleaseHelper.updateId(metadataJsonFile, timestamp);
 
     // Release assets are cached as immutable, so a path is written only once.

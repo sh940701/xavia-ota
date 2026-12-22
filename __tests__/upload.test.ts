@@ -24,8 +24,13 @@ const METADATA = Buffer.from(
 );
 
 describe('Upload API', () => {
+  const zipWith = (...missing: string[]) => ({
+    getEntry: (name: string) => (missing.includes(name) ? null : {}),
+  });
+
   beforeEach(() => {
     jest.clearAllMocks();
+    (AdmZip as unknown as jest.Mock).mockImplementation(() => zipWith());
   });
 
   it('should return 405 for non-POST requests', async () => {
@@ -57,7 +62,7 @@ describe('Upload API', () => {
     jest.spyOn(fs, 'readFileSync').mockReturnValue(mockFileContent);
 
     // Mock AdmZip
-    const mockZipFolder = {} as AdmZip;
+    const mockZipFolder = zipWith() as unknown as AdmZip;
     (AdmZip as unknown as jest.Mock).mockImplementation(() => mockZipFolder);
 
     // Mock ZipHelper
@@ -268,6 +273,20 @@ describe('Upload API', () => {
     const { database } = await uploadWith(process.env.UPLOAD_KEY as string, 'm'.repeat(300));
     expect(database.createRelease.mock.calls[0][0].commitMessage).toHaveLength(255);
   });
+
+  it.each(['expoconfig.json', 'ios.js', 'android.js'])(
+    'should reject a zip without %s and store nothing',
+    async (missing) => {
+      (AdmZip as unknown as jest.Mock).mockImplementation(() => zipWith(missing));
+
+      const { res, storage, database } = await uploadWith(process.env.UPLOAD_KEY as string);
+
+      expect(res._getStatusCode()).toBe(400);
+      expect(JSON.parse(res._getData())).toEqual({ error: `Update is missing ${missing}` });
+      expect(storage.uploadFile).not.toHaveBeenCalled();
+      expect(database.createRelease).not.toHaveBeenCalled();
+    }
+  );
 
   it('should return 400 for a file that is not a zip', async () => {
     (AdmZip as unknown as jest.Mock).mockImplementationOnce(() => {
