@@ -481,6 +481,28 @@ describe('Manifest API', () => {
     });
   });
 
+  it('serves a protocol 0 client that already runs the latest release', async () => {
+    (DatabaseFactory.getDatabase as jest.Mock).mockReturnValue({
+      getLatestReleaseRecordForRuntimeVersion: jest.fn().mockResolvedValue({ updateId: 'same-id' }),
+    });
+    (UpdateHelper.getLatestUpdateBundlePathForRuntimeVersionAsync as jest.Mock).mockRejectedValue(
+      new Error('reached the bundle lookup')
+    );
+
+    const { req, res } = createMocks({
+      method: 'GET',
+      headers: {
+        'expo-platform': 'ios',
+        'expo-runtime-version': '1.0.0',
+        'expo-current-update-id': 'same-id',
+      },
+    });
+    await manifestEndpoint(req, res);
+
+    // Protocol 0 has no noUpdateAvailable directive, so it goes on to the normal update path.
+    expect(JSON.parse(res._getData())).toEqual({ error: 'reached the bundle lookup' });
+  });
+
   it('should return 500 when the database fails', async () => {
     (DatabaseFactory.getDatabase as jest.Mock).mockReturnValue({
       getLatestReleaseRecordForRuntimeVersion: jest
