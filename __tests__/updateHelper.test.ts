@@ -3,7 +3,8 @@ import { StorageFactory } from '../apiUtils/storage/StorageFactory';
 
 jest.mock('../apiUtils/storage/StorageFactory');
 
-const latest = () => UpdateHelper.getLatestUpdateBundlePathForRuntimeVersionAsync('2.9.1');
+const latest = (runtimeVersion = '2.9.1') =>
+  UpdateHelper.getLatestUpdateBundlePathForRuntimeVersionAsync(runtimeVersion);
 
 describe('UpdateHelper latest release lookup', () => {
   const storage = { listFiles: jest.fn(), fileExists: jest.fn() };
@@ -29,11 +30,39 @@ describe('UpdateHelper latest release lookup', () => {
     expect(storage.fileExists).not.toHaveBeenCalled();
   });
 
-  it('throws NoUpdateAvailableError when there is no zip, and looks again next time', async () => {
+  it('remembers for 10 seconds that there is no zip', async () => {
     storage.listFiles.mockResolvedValue([]);
     await expect(latest()).rejects.toThrow(NoUpdateAvailableError);
+    jest.advanceTimersByTime(9999);
+    await expect(latest()).rejects.toThrow(NoUpdateAvailableError);
+    expect(storage.listFiles).toHaveBeenCalledTimes(1);
+
+    jest.advanceTimersByTime(2);
     await expect(latest()).rejects.toThrow(NoUpdateAvailableError);
     expect(storage.listFiles).toHaveBeenCalledTimes(2);
+  });
+
+  it('forgets a cached miss on invalidateLatest', async () => {
+    storage.listFiles.mockResolvedValueOnce([]);
+    await expect(latest()).rejects.toThrow(NoUpdateAvailableError);
+    UpdateHelper.invalidateLatest('2.9.1');
+    await expect(latest()).resolves.toBe('updates/2.9.1/20261222061033');
+    expect(storage.listFiles).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps at most 200 runtimes, dropping the oldest first', async () => {
+    storage.listFiles.mockResolvedValue([]);
+    for (let i = 0; i <= 200; i++) {
+      await expect(latest(`1.0.${i}`)).rejects.toThrow(NoUpdateAvailableError);
+    }
+    expect(UpdateHelper['latestCache'].size).toBe(200);
+
+    storage.listFiles.mockClear();
+    await expect(latest('1.0.200')).rejects.toThrow(NoUpdateAvailableError);
+    await expect(latest('1.0.1')).rejects.toThrow(NoUpdateAvailableError);
+    expect(storage.listFiles).not.toHaveBeenCalled();
+    await expect(latest('1.0.0')).rejects.toThrow(NoUpdateAvailableError);
+    expect(storage.listFiles).toHaveBeenCalledTimes(1);
   });
 
   it('remembers the result for 10 seconds', async () => {

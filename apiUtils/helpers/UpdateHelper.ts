@@ -25,9 +25,11 @@ export type GetAssetMetadataArg =
     };
 
 const LATEST_TTL_MS = 10000;
+// runtimeVersion comes from the client, so the cache must not grow without limit.
+const LATEST_MAX_ENTRIES = 200;
 
 export class UpdateHelper {
-  private static latestCache = new Map<string, { path: string; at: number }>();
+  private static latestCache = new Map<string, { path: string | null; at: number }>();
 
   static invalidateLatest(runtimeVersion: string): void {
     this.latestCache.delete(runtimeVersion);
@@ -37,11 +39,21 @@ export class UpdateHelper {
     this.latestCache.clear();
   }
 
+  private static rememberLatest(runtimeVersion: string, path: string | null): void {
+    if (!this.latestCache.has(runtimeVersion) && this.latestCache.size >= LATEST_MAX_ENTRIES) {
+      this.latestCache.delete(this.latestCache.keys().next().value!);
+    }
+    this.latestCache.set(runtimeVersion, { path, at: Date.now() });
+  }
+
   static async getLatestUpdateBundlePathForRuntimeVersionAsync(
     runtimeVersion: string
   ): Promise<string> {
     const cached = this.latestCache.get(runtimeVersion);
     if (cached && Date.now() - cached.at < LATEST_TTL_MS) {
+      if (cached.path === null) {
+        throw new NoUpdateAvailableError();
+      }
       return cached.path;
     }
 
@@ -53,12 +65,12 @@ export class UpdateHelper {
       .sort((a, b) => parseInt(b.name.split('.')[0], 10) - parseInt(a.name.split('.')[0], 10));
 
     if (!zipFiles.length) {
-      // Not cached: runtimeVersion comes from the client, so misses would grow the map unbounded.
+      this.rememberLatest(runtimeVersion, null);
       throw new NoUpdateAvailableError();
     }
 
     const path = `${updatesDirectoryForRuntimeVersion}/${zipFiles[0].name.replace('.zip', '')}`;
-    this.latestCache.set(runtimeVersion, { path, at: Date.now() });
+    this.rememberLatest(runtimeVersion, path);
     return path;
   }
 
