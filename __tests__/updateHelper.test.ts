@@ -92,6 +92,150 @@ describe('UpdateHelper latest release lookup', () => {
   });
 });
 
+describe('UpdateHelper latest release when storage is slow or failing', () => {
+  const storage = { listFiles: jest.fn() };
+  const A = 'updates/2.9.1/20261222051033';
+  const B = 'updates/2.9.1/20261222061033';
+  const zipA = [{ name: '20261222051033.zip' }];
+  const zipB = [...zipA, { name: '20261222061033.zip' }];
+  const hang = () => new Promise<never>(() => {});
+
+  const flush = async () => {
+    for (let i = 0; i < 20; i++) await Promise.resolve();
+  };
+  const track = (promise: Promise<string>) => {
+    const result: { value?: string; error?: Error } = {};
+    promise.then(
+      (value) => (result.value = value),
+      (error) => (result.error = error)
+    );
+    return result;
+  };
+  const after = async (ms: number) => {
+    jest.advanceTimersByTime(ms);
+    await flush();
+  };
+  /** Resolves A, then lets the 10 s cache expire. */
+  const knowA = async () => {
+    storage.listFiles.mockResolvedValueOnce(zipA);
+    await latest();
+    jest.advanceTimersByTime(10001);
+  };
+
+  beforeEach(() => {
+    jest.useFakeTimers('modern');
+    UpdateHelper.resetCachesForTest();
+    storage.listFiles.mockReset();
+    (StorageFactory.getStorage as jest.Mock).mockReturnValue(storage);
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it('serves the stale release when the refresh fails, and tries again next time', async () => {
+    await knowA();
+    storage.listFiles.mockRejectedValue(new Error('503'));
+
+    await expect(latest()).resolves.toBe(A);
+    await expect(latest()).resolves.toBe(A);
+    expect(storage.listFiles).toHaveBeenCalledTimes(3);
+  });
+
+  it('serves a remembered miss when the refresh fails', async () => {
+    storage.listFiles.mockResolvedValueOnce([]).mockRejectedValue(new Error('503'));
+    await expect(latest()).rejects.toThrow(NoUpdateAvailableError);
+    jest.advanceTimersByTime(10001);
+    await expect(latest()).rejects.toThrow(NoUpdateAvailableError);
+  });
+
+  it('serves the stale release at 2000 ms when the refresh hangs', async () => {
+    await knowA();
+    storage.listFiles.mockImplementation(hang);
+
+    const result = track(latest());
+    await after(1999);
+    expect(result).toEqual({});
+    await after(1);
+    expect(result).toEqual({ value: A });
+  });
+
+  it('fails at 2000 ms when the listing hangs and nothing is known', async () => {
+    storage.listFiles.mockImplementation(hang);
+
+    const result = track(latest());
+    await after(1999);
+    expect(result).toEqual({});
+    await after(1);
+    expect(result.error?.message).toBe('Storage listing timed out after 2000 ms');
+    expect(result.error).not.toBeInstanceOf(NoUpdateAvailableError);
+  });
+
+  it('lists once for concurrent requests, and keeps the late result', async () => {
+    await knowA();
+    let finish: (files: typeof zipB) => void = () => {};
+    storage.listFiles.mockImplementation(() => new Promise((resolve) => (finish = resolve)));
+
+    const first = track(latest());
+    const second = track(latest());
+    await after(2000);
+    expect([first.value, second.value]).toEqual([A, A]);
+    expect(storage.listFiles).toHaveBeenCalledTimes(2);
+
+    finish(zipB);
+    await flush();
+    await expect(latest()).resolves.toBe(B);
+    expect(storage.listFiles).toHaveBeenCalledTimes(2);
+  });
+
+  it('survives a listing that fails after its deadline, and lists again', async () => {
+    let fail: (error: Error) => void = () => {};
+    storage.listFiles.mockImplementationOnce(
+      () => new Promise((_resolve, reject) => (fail = reject))
+    );
+    const result = track(latest());
+    await after(2000);
+    expect(result.error).toBeDefined();
+
+    fail(new Error('late'));
+    await flush();
+    storage.listFiles.mockResolvedValue(zipA);
+    await expect(latest()).resolves.toBe(A);
+  });
+
+  it('never answers the previous release after invalidateLatest', async () => {
+    await knowA();
+    UpdateHelper.invalidateLatest('2.9.1');
+    storage.listFiles.mockImplementation(hang);
+
+    const result = track(latest());
+    await after(2000);
+    expect(result.value).toBeUndefined();
+    expect(result.error).toBeDefined();
+  });
+
+  it('drops a listing that started before invalidateLatest', async () => {
+    await knowA();
+    let finishOld: (files: typeof zipA) => void = () => {};
+    storage.listFiles.mockImplementationOnce(
+      () => new Promise((resolve) => (finishOld = resolve))
+    );
+    track(latest());
+
+    UpdateHelper.invalidateLatest('2.9.1');
+    storage.listFiles.mockImplementation(hang);
+    const afterUpload = track(latest());
+    finishOld(zipA);
+    await after(2000);
+    expect(afterUpload.value).toBeUndefined();
+    expect(afterUpload.error).toBeDefined();
+
+    const later = track(latest());
+    await after(2000);
+    expect(later.value).toBeUndefined();
+  });
+});
+
 describe('UpdateHelper asset metadata', () => {
   const host = process.env.HOST;
 

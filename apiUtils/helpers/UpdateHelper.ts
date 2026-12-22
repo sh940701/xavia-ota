@@ -1,7 +1,9 @@
 import mime from 'mime';
 
+import { getLogger } from '../logger';
 import { HashHelper } from './HashHelper';
 import { ReleaseHelper } from './ReleaseHelper';
+import { DEADLINE_MS, withDeadline } from './withDeadline';
 import { ZipHelper } from './ZipHelper';
 import { StorageFactory } from '../storage/StorageFactory';
 
@@ -29,14 +31,21 @@ const LATEST_TTL_MS = 10000;
 const LATEST_MAX_ENTRIES = 200;
 
 export class UpdateHelper {
+  // An entry older than the TTL is kept: it answers when storage is slow or failing.
   private static latestCache = new Map<string, { path: string | null; at: number }>();
+  // ponytail: a listing that never settles pins the stale entry until upload, rollback or restart;
+  // give the storage client its own total timeout if that is ever seen.
+  private static listings = new Map<string, Promise<string | null>>();
 
   static invalidateLatest(runtimeVersion: string): void {
     this.latestCache.delete(runtimeVersion);
+    // A listing already running may predate the new release; it must not be cached or joined.
+    this.listings.delete(runtimeVersion);
   }
 
   static resetCachesForTest(): void {
     this.latestCache.clear();
+    this.listings.clear();
   }
 
   private static rememberLatest(runtimeVersion: string, path: string | null): void {
@@ -46,17 +55,7 @@ export class UpdateHelper {
     this.latestCache.set(runtimeVersion, { path, at: Date.now() });
   }
 
-  static async getLatestUpdateBundlePathForRuntimeVersionAsync(
-    runtimeVersion: string
-  ): Promise<string> {
-    const cached = this.latestCache.get(runtimeVersion);
-    if (cached && Date.now() - cached.at < LATEST_TTL_MS) {
-      if (cached.path === null) {
-        throw new NoUpdateAvailableError();
-      }
-      return cached.path;
-    }
-
+  private static async listLatestAsync(runtimeVersion: string): Promise<string | null> {
     const storage = StorageFactory.getStorage();
     const updatesDirectoryForRuntimeVersion = `updates/${runtimeVersion}`;
 
@@ -64,13 +63,58 @@ export class UpdateHelper {
       .filter((file) => file.name.endsWith('.zip') && ReleaseHelper.isStamp(file.name.slice(0, -4)))
       .sort((a, b) => parseInt(b.name.split('.')[0], 10) - parseInt(a.name.split('.')[0], 10));
 
-    if (!zipFiles.length) {
-      this.rememberLatest(runtimeVersion, null);
-      throw new NoUpdateAvailableError();
+    return zipFiles.length
+      ? `${updatesDirectoryForRuntimeVersion}/${zipFiles[0].name.replace('.zip', '')}`
+      : null;
+  }
+
+  /** The one listing in progress for a runtime. It updates the cache however late it succeeds. */
+  private static refreshLatest(runtimeVersion: string): Promise<string | null> {
+    const running = this.listings.get(runtimeVersion);
+    if (running) return running;
+
+    const listing: Promise<string | null> = this.listLatestAsync(runtimeVersion)
+      .then((path) => {
+        if (this.listings.get(runtimeVersion) === listing) {
+          this.rememberLatest(runtimeVersion, path);
+        }
+        return path;
+      })
+      .finally(() => {
+        if (this.listings.get(runtimeVersion) === listing) {
+          this.listings.delete(runtimeVersion);
+        }
+      });
+    this.listings.set(runtimeVersion, listing);
+    return listing;
+  }
+
+  static async getLatestUpdateBundlePathForRuntimeVersionAsync(
+    runtimeVersion: string
+  ): Promise<string> {
+    const cached = this.latestCache.get(runtimeVersion);
+    let path: string | null;
+    if (cached && Date.now() - cached.at < LATEST_TTL_MS) {
+      path = cached.path;
+    } else {
+      try {
+        path = await withDeadline(
+          this.refreshLatest(runtimeVersion),
+          DEADLINE_MS,
+          'Storage listing'
+        );
+      } catch (error) {
+        // Read again: an upload or rollback during the wait removes the stale entry.
+        const stale = this.latestCache.get(runtimeVersion);
+        if (!stale) throw error;
+        getLogger('updateHelper').error(error);
+        path = stale.path;
+      }
     }
 
-    const path = `${updatesDirectoryForRuntimeVersion}/${zipFiles[0].name.replace('.zip', '')}`;
-    this.rememberLatest(runtimeVersion, path);
+    if (path === null) {
+      throw new NoUpdateAvailableError();
+    }
     return path;
   }
 
