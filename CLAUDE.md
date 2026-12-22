@@ -111,7 +111,7 @@ Jest 27 with `next/jest`. Test files in `__tests__/`. Environment setup in `.jes
 
 ## Deployment (Syeong / GCP)
 
-A second deployment of the same image: GCS storage and Postgres (Cloud SQL), one project per `<env>` (`dev`, `prod`). Infrastructure is defined in `syeong-infra-gcp`.
+A second, planned deployment of the same image: GCS storage and Postgres (Cloud SQL), one project per `<env>` (`dev`, `prod`). The infrastructure belongs in `syeong-infra-gcp`; hosts and resource names below come from the design spec.
 
 ### Environment
 
@@ -128,6 +128,8 @@ A second deployment of the same image: GCS storage and Postgres (Cloud SQL), one
 gcloud builds submit --project=syeong-<env> --config=cloudbuild.yaml \
   --substitutions=SHORT_SHA=$(git rev-parse --short HEAD),_REGION=us-central1,_AR_REPO=us-central1-docker.pkg.dev/syeong-<env>/syeong-ota-<env>,_MIG_NAME=syeong-ota-mig-<env> .
 ```
+
+Deploying this version to an existing server (fitters-log included) changes the latest release's update id once; see "Upgrading an existing deployment".
 
 ## Server behavior
 
@@ -168,7 +170,7 @@ All caches are per process.
 
 ## Upgrading an existing deployment
 
-1. Uploads must contain both `ios` and `android` bundles, and `runtimeVersion` must match the pattern above. Check the publish script and existing runtime version names.
+1. Uploads must contain both `ios` and `android` bundles; check the publish script. Manifest, assets, upload and rollback all answer 400 for a `runtimeVersion` outside the pattern above, so an existing runtime with such a name stops getting updates. Check existing names first.
 2. `createdAt` and the update id now come from the release stamp, so deploying this version changes the latest release's id once. This applies to fitters-log too.
 3. Releases already in the database are not rewritten:
    - Rows from an older server's upload hold the old id (hash of `metadata.json` only). A device (protocol 1) reporting that id still gets `noUpdateAvailable` and does not download again; any other device gets the manifest with the new id.
