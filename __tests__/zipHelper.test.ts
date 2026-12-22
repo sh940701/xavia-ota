@@ -33,6 +33,23 @@ describe('ZipHelper', () => {
       expect(downloaded()).toEqual(['a.zip']);
     });
 
+    it('downloads the oldest release again after ZIP_CACHE_MAX newer ones', async () => {
+      process.env.ZIP_CACHE_MAX = '3';
+      for (const path of ['a', 'b', 'c', 'd', 'a']) {
+        await ZipHelper.getZipFromStorage(path);
+      }
+
+      expect(downloaded()).toEqual(['a.zip', 'b.zip', 'c.zip', 'd.zip', 'a.zip']);
+    });
+
+    it.each(['-1', '0', 'many'])('falls back to the default size for %p', async (max) => {
+      process.env.ZIP_CACHE_MAX = max;
+      await ZipHelper.getZipFromStorage('a');
+      await ZipHelper.getZipFromStorage('a');
+
+      expect(downloaded()).toEqual(['a.zip']);
+    });
+
     it('keeps only the ZIP_CACHE_MAX most recently used releases', async () => {
       process.env.ZIP_CACHE_MAX = '3';
       for (const path of ['a', 'b', 'c', 'a', 'd']) {

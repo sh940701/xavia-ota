@@ -14,7 +14,7 @@ export class ZipHelper {
     this.zipCache.clear();
   }
 
-  static getZipFromStorage(updateBundlePath: string): Promise<AdmZip> {
+  static async getZipFromStorage(updateBundlePath: string): Promise<AdmZip> {
     let zip = this.zipCache.get(updateBundlePath);
     if (!zip) {
       zip = StorageFactory.getStorage()

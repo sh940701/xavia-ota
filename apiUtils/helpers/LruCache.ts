@@ -1,5 +1,9 @@
 /** Releases kept in memory. Every cache of per-release data is sized from this. */
-export const releaseCacheSize = (): number => Number(process.env.ZIP_CACHE_MAX ?? 8) || 8;
+export const releaseCacheSize = (): number => {
+  const size = Number(process.env.ZIP_CACHE_MAX ?? 8);
+  // A negative size would make the eviction loop spin forever.
+  return size >= 1 ? size : 8;
+};
 
 /** A Map that forgets its least recently used entry beyond `max()` entries. */
 export class LruCache<V> {
