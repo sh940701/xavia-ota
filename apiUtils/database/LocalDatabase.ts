@@ -1,10 +1,42 @@
 import { Pool } from 'pg';
 
+import { getLogger } from '../logger';
+
 import { DatabaseInterface, Release, ReleaseTrackingCount, Tracking, TrackingMetrics } from './DatabaseInterface';
 import { Tables } from './DatabaseFactory';
 
+const logger = getLogger('postgres');
+
+// Same definitions as containers/database/schema/*.sql, safe to run on every start.
+// The ALTER is for tables created before update_id existed.
+const schemaQuery = () => `
+  CREATE TABLE IF NOT EXISTS ${Tables.RELEASES} (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    runtime_version VARCHAR(255) NOT NULL,
+    path VARCHAR(255) NOT NULL,
+    timestamp TIMESTAMP NOT NULL,
+    commit_hash VARCHAR(255) NOT NULL,
+    commit_message VARCHAR(255) NOT NULL,
+    update_id VARCHAR(255)
+  );
+  ALTER TABLE ${Tables.RELEASES} ADD COLUMN IF NOT EXISTS update_id VARCHAR(255);
+  CREATE TABLE IF NOT EXISTS ${Tables.RELEASES_TRACKING} (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    release_id UUID NOT NULL REFERENCES ${Tables.RELEASES}(id),
+    download_timestamp TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    platform VARCHAR(50) NOT NULL,
+    CONSTRAINT fk_release
+      FOREIGN KEY(release_id)
+      REFERENCES ${Tables.RELEASES}(id)
+      ON DELETE CASCADE
+  );
+  CREATE INDEX IF NOT EXISTS idx_tracking_release_id ON ${Tables.RELEASES_TRACKING}(release_id);
+  CREATE INDEX IF NOT EXISTS idx_tracking_platform ON ${Tables.RELEASES_TRACKING}(platform);
+`;
+
 export class PostgresDatabase implements DatabaseInterface {
   private pool: Pool;
+  private schema: Promise<unknown> | null = null;
 
   constructor() {
     this.pool = new Pool({
@@ -13,25 +45,40 @@ export class PostgresDatabase implements DatabaseInterface {
       database: process.env.POSTGRES_DB,
       host: process.env.POSTGRES_HOST,
       port: parseInt(process.env.POSTGRES_PORT ?? '5432', 10),
+      max: 5,
+      connectionTimeoutMillis: 2000,
     });
+    // An idle connection that drops emits 'error'; unhandled, it ends the process.
+    this.pool.on('error', (error) => logger.error(error));
   }
+
+  private async query(text: string, values?: unknown[]) {
+    // One statement string, so Postgres applies it in one transaction.
+    this.schema ??= this.pool.query(schemaQuery()).catch((error) => {
+      this.schema = null;
+      throw error;
+    });
+    await this.schema;
+    return this.pool.query(text, values);
+  }
+
   async getLatestReleaseRecordForRuntimeVersion(runtimeVersion: string): Promise<Release | null> {
     const query = `
-      SELECT id, runtime_version as "runtimeVersion", path, timestamp, commit_hash as "commitHash"
+      SELECT id, runtime_version as "runtimeVersion", path, timestamp, commit_hash as "commitHash", update_id as "updateId"
       FROM ${Tables.RELEASES} WHERE runtime_version = $1
       ORDER BY timestamp DESC
       LIMIT 1
     `;
 
-    const { rows } = await this.pool.query(query, [runtimeVersion]);
+    const { rows } = await this.query(query, [runtimeVersion]);
     return rows[0] || null;
   }
   async getReleaseByPath(path: string): Promise<Release | null> {
     const query = `
-      SELECT id, runtime_version as "runtimeVersion", path, timestamp, commit_hash as "commitHash"
+      SELECT id, runtime_version as "runtimeVersion", path, timestamp, commit_hash as "commitHash", update_id as "updateId"
       FROM ${Tables.RELEASES} WHERE path = $1
     `;
-    const { rows } = await this.pool.query(query, [path]);
+    const { rows } = await this.query(query, [path]);
     return rows[0] || null;
   }
 
@@ -42,7 +89,7 @@ export class PostgresDatabase implements DatabaseInterface {
       RETURNING id, release_id as "releaseId", download_timestamp as "downloadTimestamp", platform
     `;
     const values = [tracking.releaseId, tracking.platform];
-    const { rows } = await this.pool.query(query, values);
+    const { rows } = await this.query(query, values);
     return rows[0];
   }
 
@@ -53,7 +100,7 @@ export class PostgresDatabase implements DatabaseInterface {
       WHERE release_id = $1
       GROUP BY platform
     `;
-    const { rows } = await this.pool.query(query, [releaseId]);
+    const { rows } = await this.query(query, [releaseId]);
     return rows.map((row) => ({
       platform: row.platform,
       count: Number(row.count),
@@ -66,7 +113,7 @@ export class PostgresDatabase implements DatabaseInterface {
       FROM ${Tables.RELEASES_TRACKING}
       GROUP BY platform
     `;
-    const { rows } = await this.pool.query(query);
+    const { rows } = await this.query(query);
     return rows.map((row) => ({
       platform: row.platform,
       count: Number(row.count),
@@ -79,7 +126,7 @@ export class PostgresDatabase implements DatabaseInterface {
       FROM ${Tables.RELEASES_TRACKING}
       GROUP BY release_id, platform
     `;
-    const { rows } = await this.pool.query(query);
+    const { rows } = await this.query(query);
     return rows.map((row) => ({
       releaseId: row.releaseId,
       platform: row.platform,
@@ -102,28 +149,28 @@ export class PostgresDatabase implements DatabaseInterface {
       release.commitMessage,
       release.updateId,
     ];
-    const { rows } = await this.pool.query(query, values);
+    const { rows } = await this.query(query, values);
     return rows[0];
   }
 
   async getRelease(id: string): Promise<Release | null> {
     const query = `
-      SELECT id, runtime_version as "runtimeVersion", path, timestamp, commit_hash as "commitHash"
+      SELECT id, runtime_version as "runtimeVersion", path, timestamp, commit_hash as "commitHash", update_id as "updateId"
       FROM ${Tables.RELEASES} WHERE id = $1
     `;
 
-    const { rows } = await this.pool.query(query, [id]);
+    const { rows } = await this.query(query, [id]);
     return rows[0] || null;
   }
 
   async listReleases(): Promise<Release[]> {
     const query = `
-      SELECT id, runtime_version as "runtimeVersion", path, timestamp, commit_hash as "commitHash", commit_message as "commitMessage"
+      SELECT id, runtime_version as "runtimeVersion", path, timestamp, commit_hash as "commitHash", commit_message as "commitMessage", update_id as "updateId"
       FROM ${Tables.RELEASES}
       ORDER BY timestamp DESC
     `;
 
-    const { rows } = await this.pool.query(query);
+    const { rows } = await this.query(query);
     return rows;
   }
 }

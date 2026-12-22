@@ -74,8 +74,17 @@ export default async function manifestEndpoint(req: NextApiRequest, res: NextApi
     return;
   }
 
-  const database = DatabaseFactory.getDatabase();
-  const releaseRecord = await database.getLatestReleaseRecordForRuntimeVersion(runtimeVersion);
+  let releaseRecord;
+  try {
+    releaseRecord = await DatabaseFactory.getDatabase().getLatestReleaseRecordForRuntimeVersion(
+      runtimeVersion
+    );
+  } catch (error) {
+    logger.error(error);
+    res.statusCode = 500;
+    res.json({ error: 'Database unavailable.' });
+    return;
+  }
 
   if (releaseRecord) {
     const updateId = releaseRecord.updateId;
@@ -271,16 +280,21 @@ async function putUpdateInResponseAsync(
   res.write(form.getBuffer());
   res.end();
 
-  const database = DatabaseFactory.getDatabase();
-  const release = await database.getReleaseByPath(updateBundlePath + '.zip');
+  // The update is already sent, so a database failure here can only be logged.
+  try {
+    const database = DatabaseFactory.getDatabase();
+    const release = await database.getReleaseByPath(updateBundlePath + '.zip');
 
-  if (release) {
-    logger.info(`Tracking download for release.`, { releaseId: release.id });
-    await database.createTracking({
-      platform,
-      releaseId: release.id,
-      downloadTimestamp: moment().utc().toISOString(),
-    });
+    if (release) {
+      logger.info(`Tracking download for release.`, { releaseId: release.id });
+      await database.createTracking({
+        platform,
+        releaseId: release.id,
+        downloadTimestamp: moment().utc().toISOString(),
+      });
+    }
+  } catch (error) {
+    logger.error(error);
   }
 }
 

@@ -441,5 +441,41 @@ describe('Manifest API', () => {
       expect(UpdateHelper.createNoUpdateAvailableDirectiveAsync).toHaveBeenCalled();
       expect(sent()).toHaveLength(1);
     });
+
+    it('keeps the served update when tracking the download fails', async () => {
+      createTracking.mockRejectedValueOnce(new Error('connection refused'));
+
+      const res = await request();
+
+      expect(res._getStatusCode()).toBe(200);
+    });
+
+    it('serves the update to a client when the release row has no update id', async () => {
+      (DatabaseFactory.getDatabase as jest.Mock).mockReturnValue({
+        getLatestReleaseRecordForRuntimeVersion: jest.fn().mockResolvedValue({ updateId: null }),
+        getReleaseByPath: jest.fn().mockResolvedValue(null),
+      });
+
+      await request();
+
+      expect(sent()).toHaveLength(1);
+    });
+  });
+
+  it('should return 500 when the database fails', async () => {
+    (DatabaseFactory.getDatabase as jest.Mock).mockReturnValue({
+      getLatestReleaseRecordForRuntimeVersion: jest
+        .fn()
+        .mockRejectedValue(new Error('connection refused')),
+    });
+
+    const { req, res } = createMocks({
+      method: 'GET',
+      headers: { 'expo-platform': 'ios', 'expo-runtime-version': '1.0.0' },
+    });
+    await manifestEndpoint(req, res);
+
+    expect(res._getStatusCode()).toBe(500);
+    expect(JSON.parse(res._getData())).toEqual({ error: 'Database unavailable.' });
   });
 });
