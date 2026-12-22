@@ -160,6 +160,7 @@ All caches are per process.
 - `ZIP_CACHE_MAX` (default 8; values below 1 or non-numbers mean 8) is the number of whole release zips kept in memory. A large app's zip can be about 50 MB (Syeong's release zip for runtime 2.8.2, ios + android, measured 51,455,994 bytes with `yarn ota:publish prod --dry-run` on 2026-12-22; the design spec's 24.4 MB was an earlier estimate), so plan for about `ZIP_CACHE_MAX` x zip size, plus the other two caches.
 - Built manifests and gzipped launch bundles each keep up to `2 x ZIP_CACHE_MAX` entries. Only launch bundles are gzipped.
 - The latest release per runtime is remembered for 10 seconds. Upload and rollback drop it at once in the process that handled them.
+- After the 10 seconds, one storage listing per runtime refreshes it. If the listing fails or takes more than 2 s, the last known answer (including "no release") is served; with none known, the request fails. Upload and rollback discard the known answer too.
 
 ### Behind a load balancer
 
@@ -170,7 +171,7 @@ All caches are per process.
 - One pool per process: at most 5 connections, 2 s connect timeout, 3 s `statement_timeout`, 4 s client-side query timeout.
 - The first query creates the two tables and indexes if missing, and runs `ALTER TABLE releases ADD COLUMN IF NOT EXISTS update_id` only when that column is missing. There is no manual schema step; a failure is retried by the next query.
 - The database user must be able to create these tables, and must own them if they already exist (Postgres requires ownership for `CREATE INDEX IF NOT EXISTS` and `ALTER TABLE`).
-- If the release lookup fails, `/api/manifest` answers 500. `/api/health` does not touch the database, so it stays 200.
+- If the release lookup fails or takes more than 2 s, `/api/manifest` answers 500. The 2 s limit is the manifest's own; the pool timeouts above are longer for the dashboard's queries. `/api/health` does not touch the database, so it stays 200.
 
 ## Upgrading an existing deployment
 
