@@ -266,6 +266,37 @@ describe('UpdateHelper latest release when storage is slow or failing', () => {
     await expect(latest()).resolves.toBe(B);
     expect(storage.listFiles).toHaveBeenCalledTimes(2);
   });
+
+  it('keeps sharing the newer listing when an older one settles', async () => {
+    await knowA();
+    let finishOld: (files: typeof zipA) => void = () => {};
+    storage.listFiles.mockImplementationOnce(
+      () => new Promise((resolve) => (finishOld = resolve))
+    );
+    track(latest());
+    await after(2000);
+
+    storage.listFiles.mockImplementation(hang);
+    track(latest());
+    finishOld(zipA);
+    await flush();
+    track(latest());
+    expect(storage.listFiles).toHaveBeenCalledTimes(3);
+  });
+
+  it('evicts a refreshed runtime after the ones listed before its refresh', async () => {
+    storage.listFiles.mockResolvedValue(zipA);
+    await latest('1.0.0');
+    await latest('1.0.1');
+    jest.advanceTimersByTime(10001);
+    await latest('1.0.0');
+    for (let i = 2; i <= 200; i++) await latest(`1.0.${i}`);
+
+    storage.listFiles.mockRejectedValue(new Error('503'));
+    jest.advanceTimersByTime(10001);
+    await expect(latest('1.0.0')).resolves.toBe('updates/1.0.0/20261222051033');
+    await expect(latest('1.0.1')).rejects.toThrow('503');
+  });
 });
 
 describe('UpdateHelper asset metadata', () => {

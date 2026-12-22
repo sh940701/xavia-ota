@@ -48,7 +48,8 @@ export class UpdateHelper {
   }
 
   private static rememberLatest(runtimeVersion: string, path: string | null): void {
-    if (!this.latestCache.has(runtimeVersion) && this.latestCache.size >= LATEST_MAX_ENTRIES) {
+    // Deleting first moves an updated runtime to the newest position.
+    if (!this.latestCache.delete(runtimeVersion) && this.latestCache.size >= LATEST_MAX_ENTRIES) {
       this.latestCache.delete(this.latestCache.keys().next().value!);
     }
     this.latestCache.set(runtimeVersion, { path, at: Date.now() });

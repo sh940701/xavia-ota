@@ -472,6 +472,27 @@ describe('Manifest API', () => {
       expect(res._getStatusCode()).toBe(200);
     });
 
+    it('sends the whole update while the tracking insert never settles', async () => {
+      createTracking.mockReturnValueOnce(new Promise(() => {}));
+      const { req, res } = createMocks({
+        method: 'GET',
+        headers: {
+          'expo-platform': 'ios',
+          'expo-runtime-version': '1.0.0',
+          'expo-protocol-version': '1',
+        },
+      });
+
+      // Never settles, because the handler is still waiting on the insert.
+      void manifestEndpoint(req, res);
+      for (let i = 0; i < 10; i++) await new Promise((resolve) => setImmediate(resolve));
+
+      expect(createTracking).toHaveBeenCalled();
+      expect(res._isEndCalled()).toBe(true);
+      expect(res._getStatusCode()).toBe(200);
+      expect(sent()).toHaveLength(1);
+    });
+
     const rowFor = (stamp: string) => {
       (DatabaseFactory.getDatabase as jest.Mock).mockReturnValue({
         getLatestReleaseRecordForRuntimeVersion: jest
