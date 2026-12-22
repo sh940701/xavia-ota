@@ -163,9 +163,9 @@ All caches are per process.
 
 ### Postgres
 
-- One pool per process: at most 5 connections, 2 s connect timeout (not a query timeout).
-- The first query creates the two tables and indexes if missing and runs `ALTER TABLE releases ADD COLUMN IF NOT EXISTS update_id`. There is no manual schema step; a failure is retried by the next query.
-- The database user must be able to create these tables, and must own them if they already exist (Postgres checks ownership for `ALTER TABLE` even when the column is there).
+- One pool per process: at most 5 connections, 2 s connect timeout, 3 s `statement_timeout`, 4 s client-side query timeout.
+- The first query creates the two tables and indexes if missing, and runs `ALTER TABLE releases ADD COLUMN IF NOT EXISTS update_id` only when that column is missing. There is no manual schema step; a failure is retried by the next query.
+- The database user must be able to create these tables, and must own them if they already exist (Postgres requires ownership for `CREATE INDEX IF NOT EXISTS` and `ALTER TABLE`).
 - If the release lookup fails, `/api/manifest` answers 500. `/api/health` does not touch the database, so it stays 200.
 
 ## Upgrading an existing deployment
