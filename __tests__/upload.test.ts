@@ -202,6 +202,58 @@ describe('Upload API', () => {
     expect(mockDatabase.createRelease).not.toHaveBeenCalled();
   });
 
+  const uploadWith = async (uploadKey: string, commitMessage = 'm') => {
+    (formidable as unknown as jest.Mock).mockReturnValue({
+      parse: jest.fn().mockResolvedValue([
+        {
+          uploadKey: [uploadKey],
+          runtimeVersion: ['1.0.0'],
+          commitHash: ['abc123'],
+          commitMessage: [commitMessage],
+        },
+        { file: [{ filepath: 'test.zip' }] },
+      ]),
+    });
+    jest.spyOn(fs, 'readFileSync').mockReturnValue(Buffer.from('test file content'));
+    (ZipHelper.getFileFromZip as jest.Mock).mockResolvedValue(
+      Buffer.from('{"fileMetadata":{"ios":{"bundle":"i.js"},"android":{"bundle":"a.js"}}}')
+    );
+    const storage = { uploadFile: jest.fn(async (path: string) => path) };
+    const database = { createRelease: jest.fn().mockResolvedValue(true) };
+    (StorageFactory.getStorage as jest.Mock).mockReturnValue(storage);
+    (DatabaseFactory.getDatabase as jest.Mock).mockReturnValue(database);
+
+    const { req, res } = createMocks({ method: 'POST' });
+    await uploadHandler(req, res);
+    return { res, storage, database };
+  };
+
+  it.each([
+    ['of another length', `${process.env.UPLOAD_KEY}x`],
+    ['of the same length', 'x'.repeat(String(process.env.UPLOAD_KEY).length)],
+  ])('should reject an upload key %s', async (_name, key) => {
+    const { res, storage } = await uploadWith(key);
+    expect(res._getStatusCode()).toBe(400);
+    expect(JSON.parse(res._getData())).toEqual({ error: 'Upload failed: wrong upload key' });
+    expect(storage.uploadFile).not.toHaveBeenCalled();
+  });
+
+  it('should reject every key when the server has none', async () => {
+    const configured = process.env.UPLOAD_KEY;
+    delete process.env.UPLOAD_KEY;
+    try {
+      const { res } = await uploadWith('any');
+      expect(res._getStatusCode()).toBe(400);
+    } finally {
+      if (configured !== undefined) process.env.UPLOAD_KEY = configured;
+    }
+  });
+
+  it('should cut a commit message to 255 characters', async () => {
+    const { database } = await uploadWith(process.env.UPLOAD_KEY as string, 'm'.repeat(300));
+    expect(database.createRelease.mock.calls[0][0].commitMessage).toHaveLength(255);
+  });
+
   it('should return 400 for missing required fields', async () => {
     const mockForm = {
       parse: jest.fn().mockResolvedValue([{}, {}]),

@@ -54,7 +54,8 @@ export default async function rollbackHandler(req: NextApiRequest, res: NextApiR
       runtimeVersion,
       timestamp: moment().utc().toString(),
       commitHash,
-      commitMessage,
+      commitMessage:
+        typeof commitMessage === 'string' ? commitMessage.slice(0, 255) : commitMessage,
       updateId,
     });
 

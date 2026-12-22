@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import formidable from 'formidable';
 import fs from 'fs';
 import moment from 'moment';
@@ -15,6 +16,12 @@ export const config = {
   api: {
     bodyParser: false,
   },
+};
+
+// Hashing first gives timingSafeEqual the equal lengths it requires.
+const isUploadKey = (key: string): boolean => {
+  const digest = (value: string) => crypto.createHash('sha256').update(value).digest();
+  return crypto.timingSafeEqual(digest(key), digest(process.env.UPLOAD_KEY ?? ''));
 };
 
 export default async function uploadHandler(req: NextApiRequest, res: NextApiResponse) {
@@ -38,7 +45,7 @@ export default async function uploadHandler(req: NextApiRequest, res: NextApiRes
       return;
     }
 
-    if (process.env.UPLOAD_KEY !== uploadKey) {
+    if (!isUploadKey(uploadKey)) {
       res.status(400).json({ error: 'Upload failed: wrong upload key' });
       return;
     }
@@ -78,7 +85,7 @@ export default async function uploadHandler(req: NextApiRequest, res: NextApiRes
       runtimeVersion,
       timestamp: moment().utc().toString(),
       commitHash,
-      commitMessage,
+      commitMessage: commitMessage.slice(0, 255),
       updateId,
     });
 

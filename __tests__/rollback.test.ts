@@ -122,6 +122,28 @@ describe('Rollback API', () => {
     expect(release.updateId).not.toBe(ReleaseHelper.updateId(metadata, '20261201000000'));
   });
 
+  it('should cut a commit message to 255 characters', async () => {
+    (ZipHelper.getFileFromZip as jest.Mock).mockResolvedValue(Buffer.from('{}'));
+    (StorageFactory.getStorage as jest.Mock).mockReturnValue({ copyFile: jest.fn() });
+    const mockDatabase = { createRelease: jest.fn().mockResolvedValue(true) };
+    (DatabaseFactory.getDatabase as jest.Mock).mockReturnValue(mockDatabase);
+
+    const { req, res } = createMocks({
+      method: 'POST',
+      headers: { cookie: buildAuthCookie() },
+      body: {
+        path: 'updates/1.0.0/20261201000000.zip',
+        runtimeVersion: '1.0.0',
+        commitHash: 'abc123',
+        commitMessage: 'm'.repeat(300),
+      },
+    });
+    await rollbackHandler(req, res);
+
+    expect(res._getStatusCode()).toBe(200);
+    expect(mockDatabase.createRelease.mock.calls[0][0].commitMessage).toHaveLength(255);
+  });
+
   it('should invalidate the latest release cache once the zip is copied', async () => {
     (ZipHelper.getFileFromZip as jest.Mock).mockResolvedValue(Buffer.from('{}'));
     (StorageFactory.getStorage as jest.Mock).mockReturnValue({
