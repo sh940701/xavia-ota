@@ -6,13 +6,31 @@ import { serializeDictionary } from 'structured-headers';
 import { ConfigHelper } from '../../apiUtils/helpers/ConfigHelper';
 import { DictionaryHelper } from '../../apiUtils/helpers/DictionaryHelper';
 import { HashHelper } from '../../apiUtils/helpers/HashHelper';
+import { LruCache, releaseCacheSize } from '../../apiUtils/helpers/LruCache';
+import { ReleaseHelper } from '../../apiUtils/helpers/ReleaseHelper';
 import { UpdateHelper, NoUpdateAvailableError } from '../../apiUtils/helpers/UpdateHelper';
+import { DEADLINE_MS, withDeadline } from '../../apiUtils/helpers/withDeadline';
 import { ZipHelper } from '../../apiUtils/helpers/ZipHelper';
 import { getLogger } from '../../apiUtils/logger';
 import { DatabaseFactory } from '../../apiUtils/database/DatabaseFactory';
 import moment from 'moment';
 
 const logger = getLogger('manifest');
+
+interface CachedManifest {
+  manifest: { id: string };
+  manifestString: string;
+  // Filled in by the first request that asks for a signature.
+  signature: string | null;
+  assetRequestHeaders: { [key: string]: object };
+}
+
+// Everything in a manifest comes from the release zip and the platform. Two per release.
+const manifestCache = new LruCache<CachedManifest>(() => releaseCacheSize() * 2);
+
+export function resetManifestCacheForTest(): void {
+  manifestCache.clear();
+}
 
 export default async function manifestEndpoint(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'GET') {
@@ -58,20 +76,25 @@ export default async function manifestEndpoint(req: NextApiRequest, res: NextApi
     return;
   }
 
-  const database = DatabaseFactory.getDatabase();
-  const releaseRecord = await database.getLatestReleaseRecordForRuntimeVersion(runtimeVersion);
+  if (!ReleaseHelper.isRuntimeVersion(runtimeVersion)) {
+    res.statusCode = 400;
+    res.json({ error: 'Invalid runtimeVersion.' });
+    return;
+  }
 
-  if (releaseRecord) {
-    const updateId = releaseRecord.updateId;
-
-    const currentUpdateId = req.headers['expo-current-update-id'];
-    if (currentUpdateId === updateId) {
-      logger.info('User is already running the latest release. Returning NoUpdateAvailable.', {
-        runtimeVersion,
-      });
-      await putNoUpdateAvailableInResponseAsync(req, res, protocolVersion);
-      return;
-    }
+  let releaseRecord;
+  try {
+    // The pool's own timeouts are longer, because the dashboard's queries share them.
+    releaseRecord = await withDeadline(
+      DatabaseFactory.getDatabase().getLatestReleaseRecordForRuntimeVersion(runtimeVersion),
+      DEADLINE_MS,
+      'Release lookup'
+    );
+  } catch (error) {
+    logger.error(error);
+    res.statusCode = 500;
+    res.json({ error: 'Database unavailable.' });
+    return;
   }
 
   let updateBundlePath: string;
@@ -91,6 +114,21 @@ export default async function manifestEndpoint(req: NextApiRequest, res: NextApi
       error: error.message,
     });
     return;
+  }
+
+  // The row's order is not the publish order (failed insert, overlapping publishes), so storage
+  // wins when it holds a newer stamp. A row ahead of this process's cached lookup still counts.
+  if (releaseRecord && !(`${updateBundlePath}.zip` > releaseRecord.path)) {
+    const updateId = releaseRecord.updateId;
+
+    const currentUpdateId = req.headers['expo-current-update-id'];
+    if (currentUpdateId === updateId && protocolVersion === 1) {
+      logger.info('User is already running the latest release. Returning NoUpdateAvailable.', {
+        runtimeVersion,
+      });
+      await putNoUpdateAvailableInResponseAsync(req, res, protocolVersion);
+      return;
+    }
   }
 
   const updateType = await getTypeOfUpdateAsync(updateBundlePath);
@@ -137,34 +175,21 @@ async function getTypeOfUpdateAsync(updateBundlePath: string): Promise<UpdateTyp
   return hasRollback ? UpdateType.ROLLBACK : UpdateType.NORMAL_UPDATE;
 }
 
-async function putUpdateInResponseAsync(
-  req: NextApiRequest,
-  res: NextApiResponse,
+async function buildManifestAsync(
   updateBundlePath: string,
   runtimeVersion: string,
   platform: string,
-  protocolVersion: number
-): Promise<void> {
-  const currentUpdateId = req.headers['expo-current-update-id'];
-  const { metadataJson, createdAt, id } = await UpdateHelper.getMetadataAsync({
-    updateBundlePath,
-    runtimeVersion,
-  });
-
-  // NoUpdateAvailable directive only supported on protocol version 1
-  // for protocol version 0, serve most recent update as normal
-  if (currentUpdateId === HashHelper.convertSHA256HashToUUID(id) && protocolVersion === 1) {
-    logger.info('returning NoUpdateAvailable to client');
-    throw new NoUpdateAvailableError();
-  }
-
+  id: string,
+  metadata: Awaited<ReturnType<typeof UpdateHelper.getMetadataAsync>>
+): Promise<CachedManifest> {
+  const { metadataJson, createdAt } = metadata;
   const expoConfig = await ConfigHelper.getExpoConfigAsync({
     updateBundlePath,
     runtimeVersion,
   });
   const platformSpecificMetadata = metadataJson.fileMetadata[platform];
   const manifest = {
-    id: HashHelper.convertSHA256HashToUUID(id),
+    id,
     createdAt,
     runtimeVersion,
     assets: await Promise.all(
@@ -193,26 +218,6 @@ async function putUpdateInResponseAsync(
     },
   };
 
-  let signature = null;
-  const expectSignatureHeader = req.headers['expo-expect-signature'];
-  if (expectSignatureHeader) {
-    const privateKey = ConfigHelper.getPrivateKey();
-    if (!privateKey) {
-      res.statusCode = 400;
-      res.json({
-        error: 'Code signing requested but no key supplied when starting server.',
-      });
-      return;
-    }
-    const manifestString = JSON.stringify(manifest);
-    const hashSignature = HashHelper.signRSASHA256(manifestString, privateKey);
-    const dictionary = DictionaryHelper.convertToDictionaryItemsRepresentation({
-      sig: hashSignature,
-      keyid: 'main',
-    });
-    signature = serializeDictionary(dictionary);
-  }
-
   const assetRequestHeaders: { [key: string]: object } = {};
   [...manifest.assets, manifest.launchAsset].forEach((asset) => {
     assetRequestHeaders[asset.key] = {
@@ -220,15 +225,74 @@ async function putUpdateInResponseAsync(
     };
   });
 
+  return {
+    manifest,
+    manifestString: JSON.stringify(manifest),
+    signature: null,
+    assetRequestHeaders,
+  };
+}
+
+async function putUpdateInResponseAsync(
+  req: NextApiRequest,
+  res: NextApiResponse,
+  updateBundlePath: string,
+  runtimeVersion: string,
+  platform: string,
+  protocolVersion: number
+): Promise<void> {
+  const currentUpdateId = req.headers['expo-current-update-id'];
+  const cacheKey = `${updateBundlePath}\n${platform}`;
+  const known = manifestCache.get(cacheKey);
+  const metadata = known
+    ? null
+    : await UpdateHelper.getMetadataAsync({ updateBundlePath, runtimeVersion });
+  const updateId = known ? known.manifest.id : HashHelper.convertSHA256HashToUUID(metadata!.id);
+
+  // NoUpdateAvailable directive only supported on protocol version 1
+  // for protocol version 0, serve most recent update as normal
+  if (currentUpdateId === updateId && protocolVersion === 1) {
+    logger.info('returning NoUpdateAvailable to client');
+    throw new NoUpdateAvailableError();
+  }
+
+  const cached =
+    known ??
+    (await manifestCache.getOrLoad(cacheKey, () =>
+      buildManifestAsync(updateBundlePath, runtimeVersion, platform, updateId, metadata!)
+    ));
+
+  let signature = null;
+  const expectSignatureHeader = req.headers['expo-expect-signature'];
+  if (expectSignatureHeader) {
+    if (!cached.signature) {
+      const privateKey = ConfigHelper.getPrivateKey();
+      if (!privateKey) {
+        res.statusCode = 400;
+        res.json({
+          error: 'Code signing requested but no key supplied when starting server.',
+        });
+        return;
+      }
+      const hashSignature = HashHelper.signRSASHA256(cached.manifestString, privateKey);
+      const dictionary = DictionaryHelper.convertToDictionaryItemsRepresentation({
+        sig: hashSignature,
+        keyid: 'main',
+      });
+      cached.signature = serializeDictionary(dictionary);
+    }
+    signature = cached.signature;
+  }
+
   const form = new FormData();
-  form.append('manifest', JSON.stringify(manifest), {
+  form.append('manifest', cached.manifestString, {
     contentType: 'application/json',
     header: {
       'content-type': 'application/json; charset=utf-8',
       ...(signature ? { 'expo-signature': signature } : {}),
     },
   });
-  form.append('extensions', JSON.stringify({ assetRequestHeaders }), {
+  form.append('extensions', JSON.stringify({ assetRequestHeaders: cached.assetRequestHeaders }), {
     contentType: 'application/json',
   });
 
@@ -240,16 +304,21 @@ async function putUpdateInResponseAsync(
   res.write(form.getBuffer());
   res.end();
 
-  const database = DatabaseFactory.getDatabase();
-  const release = await database.getReleaseByPath(updateBundlePath + '.zip');
+  // The update is already sent, so a database failure here can only be logged.
+  try {
+    const database = DatabaseFactory.getDatabase();
+    const release = await database.getReleaseByPath(updateBundlePath + '.zip');
 
-  if (release) {
-    logger.info(`Tracking download for release.`, { releaseId: release.id });
-    await database.createTracking({
-      platform,
-      releaseId: release.id,
-      downloadTimestamp: moment().utc().toISOString(),
-    });
+    if (release) {
+      logger.info(`Tracking download for release.`, { releaseId: release.id });
+      await database.createTracking({
+        platform,
+        releaseId: release.id,
+        downloadTimestamp: moment().utc().toISOString(),
+      });
+    }
+  } catch (error) {
+    logger.error(error);
   }
 }
 

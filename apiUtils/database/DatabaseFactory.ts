@@ -8,9 +8,13 @@ export enum Tables {
 }
 
 export class DatabaseFactory {
-  private static instance: DatabaseInterface;
+  private static instance: DatabaseInterface | undefined;
+  private static instanceType: string | undefined;
 
   static getDatabase(): DatabaseInterface {
+    if (DatabaseFactory.instance && DatabaseFactory.instanceType === process.env.DB_TYPE) {
+      return DatabaseFactory.instance;
+    }
     if (process.env.DB_TYPE === 'supabase') {
       DatabaseFactory.instance = new SupabaseDatabase();
     } else if (process.env.DB_TYPE === 'postgres') {
@@ -18,6 +22,11 @@ export class DatabaseFactory {
     } else {
       throw new Error('Unsupported database type');
     }
+    DatabaseFactory.instanceType = process.env.DB_TYPE;
     return DatabaseFactory.instance;
+  }
+
+  static resetForTest(): void {
+    DatabaseFactory.instance = undefined;
   }
 }

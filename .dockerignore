@@ -6,3 +6,9 @@ README.md
 .next
 .git
 local-releases
+# Secrets and scratch files must not reach the image; Next copies .env into the standalone output.
+.env*
+*.pem
+code-signing-keys
+.superpowers
+.worktrees

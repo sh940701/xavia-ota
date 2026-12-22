@@ -123,6 +123,38 @@ describe('Releases API', () => {
     expect(data.releases[0].downloads).toEqual({ ios: 0, android: 0, total: 0 });
   });
 
+  it('should return the update id of a release, and null when there is none', async () => {
+    const file = (name: string) => ({ name, created_at: 'x', metadata: { size: 1 } });
+    (StorageFactory.getStorage as jest.Mock).mockReturnValue({
+      listDirectories: jest.fn().mockResolvedValue(['1.0.0']),
+      listFiles: jest
+        .fn()
+        .mockResolvedValue([
+          file('20261222051033.zip'),
+          file('20261222061033.zip'),
+          file('20261222071033.zip'),
+        ]),
+    });
+    (DatabaseFactory.getDatabase as jest.Mock).mockReturnValue({
+      listReleases: jest.fn().mockResolvedValue([
+        {
+          id: 'a',
+          path: 'updates/1.0.0/20261222051033.zip',
+          updateId: 'c7c84049-0000-4000-8000-000000000000',
+        },
+        { id: 'b', path: 'updates/1.0.0/20261222061033.zip', updateId: null },
+      ]),
+      getTrackingCountsPerRelease: jest.fn().mockResolvedValue([]),
+    });
+
+    const { req, res } = createMocks({ method: 'GET', headers: { cookie: buildAuthCookie() } });
+    await releasesHandler(req, res);
+
+    expect(
+      JSON.parse(res._getData()).releases.map((r: { updateId: string | null }) => r.updateId)
+    ).toEqual(['c7c84049-0000-4000-8000-000000000000', null, null]);
+  });
+
   it('should handle errors gracefully', async () => {
     const mockStorage = {
       listDirectories: jest.fn().mockRejectedValue(new Error('Storage error')),

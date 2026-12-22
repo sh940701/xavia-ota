@@ -1,6 +1,22 @@
 import { Storage } from '@google-cloud/storage';
 
 import { StorageInterface } from './StorageInterface';
+import { withDeadline } from '../helpers/withDeadline';
+
+// Per HTTP attempt. Without it the library sets no limit at all (@google-cloud/storage 7.15.2,
+// build/cjs/src/nodejs-common/service.js:136 overwrites the 60 s default with undefined).
+// What it covers (node-fetch 2.7.0 lib/index.js:1491 and :384):
+// - the wait for response headers: listing, exists, copy and download;
+// - separately, reading a buffered body (listing, exists, copy);
+// - not a download's streamed body, so a slow large download is never cut by it;
+// - not uploads: save() is resumable and gets no timeout (build/cjs/src/file.js:3213-3250).
+// Timed out reads are tried 4 times with 2, 4 and 8 s (+ under 1 s each) between, so a silent
+// listing rejects after about 137 s. A copy is not retried.
+const REQUEST_TIMEOUT_MS = 30_000;
+
+// A download that stalls after its headers is outside the timeout above, and every request for that
+// zip shares it. 300 s is 170 KB/s for a 51 MB release.
+const DOWNLOAD_DEADLINE_MS = 300_000;
 
 export class GCSStorage implements StorageInterface {
   private storage;
@@ -11,7 +27,7 @@ export class GCSStorage implements StorageInterface {
       throw new Error('GCS bucket name not configured');
     }
 
-    this.storage = new Storage();
+    this.storage = new Storage({ timeout: REQUEST_TIMEOUT_MS });
     this.bucketName = process.env.GCP_BUCKET_NAME;
   }
 
@@ -52,7 +68,11 @@ export class GCSStorage implements StorageInterface {
   }
 
   async downloadFile(path: string): Promise<Buffer> {
-    const [file] = await this.storage.bucket(this.bucketName).file(path).download();
+    const [file] = await withDeadline(
+      this.storage.bucket(this.bucketName).file(path).download(),
+      DOWNLOAD_DEADLINE_MS,
+      'GCS download'
+    );
     return file;
   }
 
@@ -76,8 +96,9 @@ export class GCSStorage implements StorageInterface {
     }[]
   > {
     // GCS returns file names as fully qualified paths
+    // The trailing slash keeps `updates/2.9.1` from also matching `updates/2.9.10/`.
     const [files] = await this.storage.bucket(this.bucketName).getFiles({
-      prefix: directory,
+      prefix: directory.endsWith('/') ? directory : `${directory}/`,
     });
 
     return files.map((file: any) => ({
