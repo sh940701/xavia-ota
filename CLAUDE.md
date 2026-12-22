@@ -174,7 +174,7 @@ All caches are per process.
 2. `createdAt` and the update id now come from the release stamp, so deploying this version changes the latest release's id once. This applies to fitters-log too.
 3. Releases already in the database are not rewritten:
    - Rows from an older server's upload hold the old id (hash of `metadata.json` only). A device (protocol 1) reporting that id still gets `noUpdateAvailable` and does not download again, and so does one already holding the new id; other devices get the manifest with the new id.
-   - Rows with a NULL `update_id` (written by an older server's rollback, or before the column existed, i.e. before commit ce693b1 of 2025-03-08) skip that shortcut. The server reads the zip and computes the new id, so a device holding the old id gets the same release once more.
+   - Rows with a NULL `update_id` (written by an older server's rollback, or before the column existed, i.e. before commit ce693b1 of 2025-03-08) skip that shortcut. The server reads the zip and computes the new id, so a device holding the old id is sent the manifest. It does not download the release again: the old server's `createdAt` was the request time, later than the stamp, so the client declines the manifest and is sent it on each launch until the next publish. Content is unaffected.
 4. Asset URLs from older manifests have no `release` and are still served from the latest zip.
 5. Postgres only: the database user must own the existing tables, or every manifest request answers 500.
 6. The container now runs as the `node` user (uid 1000). A mounted `local-releases` volume must be writable by it.
