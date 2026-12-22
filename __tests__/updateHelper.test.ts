@@ -234,6 +234,38 @@ describe('UpdateHelper latest release when storage is slow or failing', () => {
     await after(2000);
     expect(later.value).toBeUndefined();
   });
+
+  it('starts a new listing once one is 2 s old, and ignores the old one finishing late', async () => {
+    await knowA();
+    let finishOld: (files: typeof zipA) => void = () => {};
+    storage.listFiles.mockImplementationOnce(
+      () => new Promise((resolve) => (finishOld = resolve))
+    );
+    const first = track(latest());
+    await after(2000);
+    expect(first.value).toBe(A);
+
+    storage.listFiles.mockResolvedValueOnce(zipB);
+    await expect(latest()).resolves.toBe(B);
+
+    finishOld(zipA);
+    await flush();
+    await expect(latest()).resolves.toBe(B);
+    expect(storage.listFiles).toHaveBeenCalledTimes(3);
+  });
+
+  it('keeps the result of a slow listing that nothing has replaced', async () => {
+    await knowA();
+    let finish: (files: typeof zipB) => void = () => {};
+    storage.listFiles.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)));
+    track(latest());
+    await after(5000);
+
+    finish(zipB);
+    await flush();
+    await expect(latest()).resolves.toBe(B);
+    expect(storage.listFiles).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe('UpdateHelper asset metadata', () => {

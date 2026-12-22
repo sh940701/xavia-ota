@@ -33,9 +33,8 @@ const LATEST_MAX_ENTRIES = 200;
 export class UpdateHelper {
   // An entry older than the TTL is kept: it answers when storage is slow or failing.
   private static latestCache = new Map<string, { path: string | null; at: number }>();
-  // ponytail: a listing that never settles pins the stale entry until upload, rollback or restart;
-  // give the storage client its own total timeout if that is ever seen.
-  private static listings = new Map<string, Promise<string | null>>();
+  // The newest listing per runtime, while it runs. Only that one may write to latestCache.
+  private static listings = new Map<string, { promise: Promise<string | null>; startedAt: number }>();
 
   static invalidateLatest(runtimeVersion: string): void {
     this.latestCache.delete(runtimeVersion);
@@ -68,25 +67,25 @@ export class UpdateHelper {
       : null;
   }
 
-  /** The one listing in progress for a runtime. It updates the cache however late it succeeds. */
+  /**
+   * Shares a running listing while it is younger than the deadline. An older one may be stuck, so a
+   * new one replaces it; the old one still updates the cache if it succeeds before being replaced.
+   */
   private static refreshLatest(runtimeVersion: string): Promise<string | null> {
     const running = this.listings.get(runtimeVersion);
-    if (running) return running;
+    if (running && Date.now() - running.startedAt < DEADLINE_MS) return running.promise;
 
-    const listing: Promise<string | null> = this.listLatestAsync(runtimeVersion)
+    const isNewest = () => this.listings.get(runtimeVersion)?.promise === promise;
+    const promise: Promise<string | null> = this.listLatestAsync(runtimeVersion)
       .then((path) => {
-        if (this.listings.get(runtimeVersion) === listing) {
-          this.rememberLatest(runtimeVersion, path);
-        }
+        if (isNewest()) this.rememberLatest(runtimeVersion, path);
         return path;
       })
       .finally(() => {
-        if (this.listings.get(runtimeVersion) === listing) {
-          this.listings.delete(runtimeVersion);
-        }
+        if (isNewest()) this.listings.delete(runtimeVersion);
       });
-    this.listings.set(runtimeVersion, listing);
-    return listing;
+    this.listings.set(runtimeVersion, { promise, startedAt: Date.now() });
+    return promise;
   }
 
   static async getLatestUpdateBundlePathForRuntimeVersionAsync(
