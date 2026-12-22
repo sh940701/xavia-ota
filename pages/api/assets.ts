@@ -4,7 +4,7 @@ import nullthrows from 'nullthrows';
 
 import { ReleaseHelper } from '../../apiUtils/helpers/ReleaseHelper';
 import { UpdateHelper } from '../../apiUtils/helpers/UpdateHelper';
-import { ZipHelper } from '../../apiUtils/helpers/ZipHelper';
+import { FileNotFoundInZipError, ZipHelper } from '../../apiUtils/helpers/ZipHelper';
 import { StorageFactory } from '../../apiUtils/storage/StorageFactory';
 
 export default async function assetsEndpoint(req: NextApiRequest, res: NextApiResponse) {
@@ -62,16 +62,19 @@ export default async function assetsEndpoint(req: NextApiRequest, res: NextApiRe
       runtimeVersion: runtimeVersion as string,
     });
 
-    const assetMetadata = metadataJson.fileMetadata[platform].assets.find(
-      (asset: any) => asset.path === assetPath
-    );
-    const isLaunchAsset = metadataJson.fileMetadata[platform].bundle === assetPath;
+    // A release may carry one platform only, and only the files it lists may be served.
+    const platformMetadata = metadataJson.fileMetadata[platform];
+    const assetMetadata = platformMetadata?.assets.find((asset: any) => asset.path === assetPath);
+    const isLaunchAsset = platformMetadata?.bundle === assetPath;
+    if (!isLaunchAsset && !assetMetadata) {
+      return assetNotFound();
+    }
 
     let asset: Buffer;
     try {
       asset = await ZipHelper.getFileFromZip(zip, assetPath);
     } catch (error) {
-      if (error instanceof Error && error.message.startsWith('File not found in zip')) {
+      if (error instanceof FileNotFoundInZipError) {
         return assetNotFound();
       }
       throw error;

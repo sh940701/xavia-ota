@@ -1,12 +1,16 @@
 import { createMocks } from 'node-mocks-http';
 
 import { UpdateHelper } from '../apiUtils/helpers/UpdateHelper';
-import { ZipHelper } from '../apiUtils/helpers/ZipHelper';
+import { FileNotFoundInZipError, ZipHelper } from '../apiUtils/helpers/ZipHelper';
 import { StorageFactory } from '../apiUtils/storage/StorageFactory';
 import assetsEndpoint from '../pages/api/assets';
 
 jest.mock('../apiUtils/helpers/UpdateHelper');
-jest.mock('../apiUtils/helpers/ZipHelper');
+// The error class stays real: the endpoint tells a missing file apart with `instanceof`.
+jest.mock('../apiUtils/helpers/ZipHelper', () => ({
+  ...jest.requireActual('../apiUtils/helpers/ZipHelper'),
+  ZipHelper: { getZipFromStorage: jest.fn(), getFileFromZip: jest.fn() },
+}));
 jest.mock('../apiUtils/storage/StorageFactory');
 
 describe('Assets API', () => {
@@ -142,8 +146,23 @@ describe('Assets API', () => {
     it.each([{ release: '20261222051033' }, {}] as Record<string, string>[])(
       'returns 404 for a file that is not in the zip (%p)',
       async (query) => {
-        getFile.mockRejectedValue(new Error('File not found in zip: assets/abc'));
+        getFile.mockRejectedValue(new FileNotFoundInZipError('File not found in zip: assets/abc'));
         const res = await request(query);
+
+        expect(res._getStatusCode()).toBe(404);
+        expect(res._getJSONData()).toEqual({ error: 'Asset not found.' });
+        expect(res.getHeader('cache-control')).toBeUndefined();
+      }
+    );
+
+    it.each([
+      { platform: 'android' },
+      { platform: 'android', asset: 'b.js' },
+      { asset: 'metadata.json' },
+    ] as Record<string, string>[])(
+      'returns 404 for an asset the release does not list for the platform (%p)',
+      async (query) => {
+        const res = await request({ release: '20261222051033', ...query });
 
         expect(res._getStatusCode()).toBe(404);
         expect(res._getJSONData()).toEqual({ error: 'Asset not found.' });
