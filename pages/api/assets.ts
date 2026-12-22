@@ -22,6 +22,9 @@ export function resetAssetCacheForTest(): void {
 // "gzip", unless the client gives it a quality of zero.
 const ACCEPTS_GZIP = /\bgzip\b(?!\s*;\s*q=0(\.0*)?\s*(,|$))/i;
 
+// Launch bundles are several MB, past Next's 4 MB response warning.
+export const config = { api: { responseLimit: false } };
+
 export default async function assetsEndpoint(req: NextApiRequest, res: NextApiResponse) {
   const { asset: assetPath, runtimeVersion, platform, release } = req.query;
 
