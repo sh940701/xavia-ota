@@ -2,11 +2,13 @@ import mime from 'mime';
 import { NextApiRequest, NextApiResponse } from 'next';
 import nullthrows from 'nullthrows';
 
+import { ReleaseHelper } from '../../apiUtils/helpers/ReleaseHelper';
 import { UpdateHelper } from '../../apiUtils/helpers/UpdateHelper';
 import { ZipHelper } from '../../apiUtils/helpers/ZipHelper';
+import { StorageFactory } from '../../apiUtils/storage/StorageFactory';
 
 export default async function assetsEndpoint(req: NextApiRequest, res: NextApiResponse) {
-  const { asset: assetPath, runtimeVersion, platform } = req.query;
+  const { asset: assetPath, runtimeVersion, platform, release } = req.query;
 
   if (!assetPath || typeof assetPath !== 'string') {
     res.statusCode = 400;
@@ -26,11 +28,34 @@ export default async function assetsEndpoint(req: NextApiRequest, res: NextApiRe
     return;
   }
 
+  // Manifests issued before release pinning have no `release`; they get the latest zip.
+  if (release !== undefined && (typeof release !== 'string' || !ReleaseHelper.isStamp(release))) {
+    res.statusCode = 400;
+    res.json({ error: 'Invalid release.' });
+    return;
+  }
+
+  const assetNotFound = () => {
+    res.statusCode = 404;
+    res.json({ error: 'Asset not found.' });
+  };
+
   try {
-    const updateBundlePath = await UpdateHelper.getLatestUpdateBundlePathForRuntimeVersionAsync(
-      runtimeVersion as string
-    );
-    const zip = await ZipHelper.getZipFromStorage(updateBundlePath);
+    const updateBundlePath = release
+      ? `updates/${runtimeVersion}/${release}`
+      : await UpdateHelper.getLatestUpdateBundlePathForRuntimeVersionAsync(runtimeVersion);
+
+    let zip;
+    try {
+      zip = await ZipHelper.getZipFromStorage(updateBundlePath);
+    } catch (error) {
+      // Only a release that is really gone is a 404; a storage failure stays a 500.
+      const storage = StorageFactory.getStorage();
+      if (release && !(await storage.fileExists(`${updateBundlePath}.zip`))) {
+        return assetNotFound();
+      }
+      throw error;
+    }
 
     const { metadataJson } = await UpdateHelper.getMetadataAsync({
       updateBundlePath,
@@ -42,13 +67,25 @@ export default async function assetsEndpoint(req: NextApiRequest, res: NextApiRe
     );
     const isLaunchAsset = metadataJson.fileMetadata[platform].bundle === assetPath;
 
-    const asset = await ZipHelper.getFileFromZip(zip, assetPath as string);
+    let asset: Buffer;
+    try {
+      asset = await ZipHelper.getFileFromZip(zip, assetPath);
+    } catch (error) {
+      if (error instanceof Error && error.message.startsWith('File not found in zip')) {
+        return assetNotFound();
+      }
+      throw error;
+    }
 
     res.statusCode = 200;
     res.setHeader(
       'content-type',
       isLaunchAsset ? 'application/javascript' : nullthrows(mime.getType(assetMetadata.ext))
     );
+    if (release) {
+      // A release zip never changes, so a pinned URL can be cached forever.
+      res.setHeader('cache-control', 'public, max-age=31536000, immutable');
+    }
     res.end(asset);
   } catch (error) {
     console.error(error);

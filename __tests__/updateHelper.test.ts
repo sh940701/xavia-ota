@@ -1,4 +1,5 @@
 import { NoUpdateAvailableError, UpdateHelper } from '../apiUtils/helpers/UpdateHelper';
+import { ZipHelper } from '../apiUtils/helpers/ZipHelper';
 import { StorageFactory } from '../apiUtils/storage/StorageFactory';
 
 jest.mock('../apiUtils/storage/StorageFactory');
@@ -81,5 +82,33 @@ describe('UpdateHelper latest release lookup', () => {
     UpdateHelper.invalidateLatest('2.9.1');
     await latest();
     expect(storage.listFiles).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('UpdateHelper asset metadata', () => {
+  const host = process.env.HOST;
+
+  afterEach(() => {
+    process.env.HOST = host;
+    jest.restoreAllMocks();
+  });
+
+  it('pins the asset url to the release of the bundle path', async () => {
+    process.env.HOST = 'https://ota.example.com';
+    jest.spyOn(ZipHelper, 'getZipFromStorage').mockResolvedValue({} as never);
+    jest.spyOn(ZipHelper, 'getFileFromZip').mockResolvedValue(Buffer.from('asset'));
+
+    const { url } = await UpdateHelper.getAssetMetadataAsync({
+      updateBundlePath: 'updates/2.9.1/20261222051033',
+      filePath: 'assets/abc',
+      ext: 'png',
+      isLaunchAsset: false,
+      runtimeVersion: '2.9.1',
+      platform: 'ios',
+    });
+
+    expect(url).toBe(
+      'https://ota.example.com/api/assets?asset=assets/abc&runtimeVersion=2.9.1&platform=ios&release=20261222051033'
+    );
   });
 });

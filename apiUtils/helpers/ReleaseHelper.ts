@@ -2,13 +2,17 @@ import { HashHelper } from './HashHelper';
 
 // A release is identified by its stamp: the zip file name, YYYYMMDDHHmmss in UTC.
 export class ReleaseHelper {
+  static isStamp(value: string): boolean {
+    return /^\d{14}$/.test(value);
+  }
+
   static stampFromBundlePath(updateBundlePath: string): string {
     const stamp =
       updateBundlePath
         .replace(/\.zip$/, '')
         .split('/')
         .pop() ?? '';
-    if (!/^\d{14}$/.test(stamp)) {
+    if (!this.isStamp(stamp)) {
       throw new Error(`Invalid release path: ${updateBundlePath}`);
     }
     return stamp;

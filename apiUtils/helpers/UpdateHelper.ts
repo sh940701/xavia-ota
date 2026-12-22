@@ -85,12 +85,14 @@ export class UpdateHelper {
     const keyExtensionSuffix = arg.isLaunchAsset ? 'bundle' : arg.ext;
     const contentType = arg.isLaunchAsset ? 'application/javascript' : mime.getType(arg.ext);
 
+    const release = ReleaseHelper.stampFromBundlePath(arg.updateBundlePath);
+
     return {
       hash: assetHash,
       key,
       fileExtension: `.${keyExtensionSuffix}`,
       contentType,
-      url: `${process.env.HOST}/api/assets?asset=${arg.filePath}&runtimeVersion=${arg.runtimeVersion}&platform=${arg.platform}`,
+      url: `${process.env.HOST}/api/assets?asset=${arg.filePath}&runtimeVersion=${arg.runtimeVersion}&platform=${arg.platform}&release=${release}`,
     };
   }
 
