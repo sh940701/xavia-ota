@@ -63,6 +63,7 @@ describe('Upload API', () => {
 
     // Mock storage and database
     const mockStorage = {
+      fileExists: jest.fn().mockResolvedValue(false),
       uploadFile: jest.fn().mockResolvedValue('updates/1.0.0/timestamp.zip'),
     };
     const mockDatabase = {
@@ -111,7 +112,10 @@ describe('Upload API', () => {
     });
     jest.spyOn(fs, 'readFileSync').mockReturnValue(Buffer.from('test file content'));
     (ZipHelper.getFileFromZip as jest.Mock).mockResolvedValue(metadata);
-    const mockStorage = { uploadFile: jest.fn(async (path: string) => path) };
+    const mockStorage = {
+      fileExists: jest.fn().mockResolvedValue(false),
+      uploadFile: jest.fn(async (path: string) => path),
+    };
     const mockDatabase = { createRelease: jest.fn().mockResolvedValue(true) };
     (StorageFactory.getStorage as jest.Mock).mockReturnValue(mockStorage);
     (DatabaseFactory.getDatabase as jest.Mock).mockReturnValue(mockDatabase);
@@ -150,6 +154,7 @@ describe('Upload API', () => {
       Buffer.from('{"fileMetadata":{"ios":{"bundle":"i.js"},"android":{"bundle":"a.js"}}}')
     );
     (StorageFactory.getStorage as jest.Mock).mockReturnValue({
+      fileExists: jest.fn().mockResolvedValue(false),
       uploadFile: jest.fn(async (path: string) => path),
     });
     (DatabaseFactory.getDatabase as jest.Mock).mockReturnValue({
@@ -193,7 +198,7 @@ describe('Upload API', () => {
     } else {
       (ZipHelper.getFileFromZip as jest.Mock).mockResolvedValue(Buffer.from(metadata));
     }
-    const mockStorage = { uploadFile: jest.fn() };
+    const mockStorage = { fileExists: jest.fn().mockResolvedValue(false), uploadFile: jest.fn() };
     const mockDatabase = { createRelease: jest.fn() };
     (StorageFactory.getStorage as jest.Mock).mockReturnValue(mockStorage);
     (DatabaseFactory.getDatabase as jest.Mock).mockReturnValue(mockDatabase);
@@ -207,7 +212,12 @@ describe('Upload API', () => {
     expect(mockDatabase.createRelease).not.toHaveBeenCalled();
   });
 
-  const uploadWith = async (uploadKey: string, commitMessage = 'm', runtimeVersion = '1.0.0') => {
+  const uploadWith = async (
+    uploadKey: string,
+    commitMessage = 'm',
+    runtimeVersion = '1.0.0',
+    fileExists = jest.fn().mockResolvedValue(false)
+  ) => {
     (formidable as unknown as jest.Mock).mockReturnValue({
       parse: jest.fn().mockResolvedValue([
         {
@@ -223,7 +233,7 @@ describe('Upload API', () => {
     (ZipHelper.getFileFromZip as jest.Mock).mockResolvedValue(
       Buffer.from('{"fileMetadata":{"ios":{"bundle":"i.js"},"android":{"bundle":"a.js"}}}')
     );
-    const storage = { uploadFile: jest.fn(async (path: string) => path) };
+    const storage = { fileExists, uploadFile: jest.fn(async (path: string) => path) };
     const database = { createRelease: jest.fn().mockResolvedValue(true) };
     (StorageFactory.getStorage as jest.Mock).mockReturnValue(storage);
     (DatabaseFactory.getDatabase as jest.Mock).mockReturnValue(database);
@@ -280,6 +290,27 @@ describe('Upload API', () => {
     expect(AdmZip).not.toHaveBeenCalled();
     expect(StorageFactory.getStorage).not.toHaveBeenCalled();
     expect(DatabaseFactory.getDatabase).not.toHaveBeenCalled();
+  });
+
+  it('should answer 409 and write nothing when the release path is taken', async () => {
+    const invalidate = jest.spyOn(UpdateHelper, 'invalidateLatest');
+    jest.useFakeTimers().setSystemTime(new Date('2026-12-22T05:10:33Z'));
+    let result: Awaited<ReturnType<typeof uploadWith>>;
+    const fileExists = jest.fn().mockResolvedValue(true);
+    try {
+      result = await uploadWith(process.env.UPLOAD_KEY as string, 'm', '1.0.0', fileExists);
+    } finally {
+      jest.useRealTimers();
+    }
+
+    expect(fileExists).toHaveBeenCalledWith('updates/1.0.0/20261222051033.zip');
+    expect(result.res._getStatusCode()).toBe(409);
+    expect(JSON.parse(result.res._getData())).toEqual({
+      error: 'A release with this timestamp already exists. Retry.',
+    });
+    expect(result.storage.uploadFile).not.toHaveBeenCalled();
+    expect(result.database.createRelease).not.toHaveBeenCalled();
+    expect(invalidate).not.toHaveBeenCalled();
   });
 
   it('should return 400 for missing required fields', async () => {

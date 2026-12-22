@@ -52,6 +52,12 @@ export default async function rollbackHandler(req: NextApiRequest, res: NextApiR
     const metadataJsonFile = await ZipHelper.getFileFromZip(zip, 'metadata.json');
     const updateId = ReleaseHelper.updateId(metadataJsonFile, timestamp);
 
+    // Same rule as upload: a release path is written only once.
+    if (await storage.fileExists(newPath)) {
+      res.status(409).json({ error: 'A release with this timestamp already exists. Retry.' });
+      return;
+    }
+
     await storage.copyFile(path, newPath);
     UpdateHelper.invalidateLatest(runtimeVersion);
 

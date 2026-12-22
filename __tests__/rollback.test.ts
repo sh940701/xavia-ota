@@ -59,6 +59,7 @@ describe('Rollback API', () => {
 
   it('should handle rollback successfully', async () => {
     const mockStorage = {
+      fileExists: jest.fn().mockResolvedValue(false),
       copyFile: jest.fn().mockResolvedValue(true),
     };
 
@@ -92,7 +93,10 @@ describe('Rollback API', () => {
   it('should give the rolled back release its own update id', async () => {
     const metadata = Buffer.from('{"version":"1.0.0"}');
     (ZipHelper.getFileFromZip as jest.Mock).mockResolvedValue(metadata);
-    const mockStorage = { copyFile: jest.fn().mockResolvedValue(true) };
+    const mockStorage = {
+      fileExists: jest.fn().mockResolvedValue(false),
+      copyFile: jest.fn().mockResolvedValue(true),
+    };
     const mockDatabase = { createRelease: jest.fn().mockResolvedValue(true) };
     (StorageFactory.getStorage as jest.Mock).mockReturnValue(mockStorage);
     (DatabaseFactory.getDatabase as jest.Mock).mockReturnValue(mockDatabase);
@@ -124,7 +128,10 @@ describe('Rollback API', () => {
 
   it('should cut a commit message to 255 characters', async () => {
     (ZipHelper.getFileFromZip as jest.Mock).mockResolvedValue(Buffer.from('{}'));
-    (StorageFactory.getStorage as jest.Mock).mockReturnValue({ copyFile: jest.fn() });
+    (StorageFactory.getStorage as jest.Mock).mockReturnValue({
+      fileExists: jest.fn().mockResolvedValue(false),
+      copyFile: jest.fn(),
+    });
     const mockDatabase = { createRelease: jest.fn().mockResolvedValue(true) };
     (DatabaseFactory.getDatabase as jest.Mock).mockReturnValue(mockDatabase);
 
@@ -147,6 +154,7 @@ describe('Rollback API', () => {
   it('should invalidate the latest release cache once the zip is copied', async () => {
     (ZipHelper.getFileFromZip as jest.Mock).mockResolvedValue(Buffer.from('{}'));
     (StorageFactory.getStorage as jest.Mock).mockReturnValue({
+      fileExists: jest.fn().mockResolvedValue(false),
       copyFile: jest.fn().mockResolvedValue(true),
     });
     (DatabaseFactory.getDatabase as jest.Mock).mockReturnValue({
@@ -173,7 +181,7 @@ describe('Rollback API', () => {
 
   it('should not release a rollback source whose metadata cannot be read', async () => {
     (ZipHelper.getFileFromZip as jest.Mock).mockRejectedValue(new Error('File not found in zip'));
-    const mockStorage = { copyFile: jest.fn() };
+    const mockStorage = { fileExists: jest.fn().mockResolvedValue(false), copyFile: jest.fn() };
     const mockDatabase = { createRelease: jest.fn() };
     (StorageFactory.getStorage as jest.Mock).mockReturnValue(mockStorage);
     (DatabaseFactory.getDatabase as jest.Mock).mockReturnValue(mockDatabase);
@@ -208,5 +216,39 @@ describe('Rollback API', () => {
     expect(ZipHelper.getZipFromStorage).not.toHaveBeenCalled();
     expect(StorageFactory.getStorage).not.toHaveBeenCalled();
     expect(DatabaseFactory.getDatabase).not.toHaveBeenCalled();
+  });
+
+  it('should answer 409 and write nothing when the release path is taken', async () => {
+    (ZipHelper.getFileFromZip as jest.Mock).mockResolvedValue(Buffer.from('{}'));
+    const mockStorage = { fileExists: jest.fn().mockResolvedValue(true), copyFile: jest.fn() };
+    const mockDatabase = { createRelease: jest.fn() };
+    (StorageFactory.getStorage as jest.Mock).mockReturnValue(mockStorage);
+    (DatabaseFactory.getDatabase as jest.Mock).mockReturnValue(mockDatabase);
+    const invalidate = jest.spyOn(UpdateHelper, 'invalidateLatest');
+
+    jest.useFakeTimers().setSystemTime(new Date('2026-12-22T05:10:33Z'));
+    const { req, res } = createMocks({
+      method: 'POST',
+      headers: { cookie: buildAuthCookie() },
+      body: {
+        path: 'updates/1.0.0/20261201000000.zip',
+        runtimeVersion: '1.0.0',
+        commitHash: 'abc123',
+      },
+    });
+    try {
+      await rollbackHandler(req, res);
+    } finally {
+      jest.useRealTimers();
+    }
+
+    expect(mockStorage.fileExists).toHaveBeenCalledWith('updates/1.0.0/20261222051033.zip');
+    expect(res._getStatusCode()).toBe(409);
+    expect(JSON.parse(res._getData())).toEqual({
+      error: 'A release with this timestamp already exists. Retry.',
+    });
+    expect(mockStorage.copyFile).not.toHaveBeenCalled();
+    expect(mockDatabase.createRelease).not.toHaveBeenCalled();
+    expect(invalidate).not.toHaveBeenCalled();
   });
 });

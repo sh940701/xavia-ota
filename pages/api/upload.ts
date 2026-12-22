@@ -86,7 +86,15 @@ export default async function uploadHandler(req: NextApiRequest, res: NextApiRes
 
     const updateId = ReleaseHelper.updateId(metadataJsonFile, timestamp);
 
-    const path = await storage.uploadFile(`${updatePath}/${timestamp}.zip`, zipContent);
+    // Release assets are cached as immutable, so a path is written only once.
+    // Check-then-write: two requests within the same second can still both pass.
+    const zipPath = `${updatePath}/${timestamp}.zip`;
+    if (await storage.fileExists(zipPath)) {
+      res.status(409).json({ error: 'A release with this timestamp already exists. Retry.' });
+      return;
+    }
+
+    const path = await storage.uploadFile(zipPath, zipContent);
     UpdateHelper.invalidateLatest(runtimeVersion);
 
     await DatabaseFactory.getDatabase().createRelease({
