@@ -556,6 +556,82 @@ describe('Manifest API', () => {
     expect(JSON.parse(res._getData())).toEqual({ error: 'Database unavailable.' });
   });
 
+  describe('database deadline', () => {
+    const request = () =>
+      createMocks({
+        method: 'GET',
+        headers: {
+          'expo-platform': 'ios',
+          'expo-runtime-version': '1.0.0',
+          'expo-protocol-version': '1',
+          'expo-current-update-id': 'test-update-id',
+        },
+      });
+    // setImmediate and nextTick are faked too, so only microtasks can be flushed.
+    const flush = async () => {
+      for (let i = 0; i < 20; i++) await Promise.resolve();
+    };
+    const useDatabaseRead = (read: () => Promise<unknown>) =>
+      (DatabaseFactory.getDatabase as jest.Mock).mockReturnValue({
+        getLatestReleaseRecordForRuntimeVersion: read,
+      });
+
+    beforeEach(() => {
+      jest.useFakeTimers('modern');
+    });
+
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    it('answers 500 at 2000 ms when the read never settles', async () => {
+      useDatabaseRead(() => new Promise(() => {}));
+      const { req, res } = request();
+      const done = manifestEndpoint(req, res);
+
+      jest.advanceTimersByTime(1999);
+      await flush();
+      expect(res._isEndCalled()).toBe(false);
+
+      jest.advanceTimersByTime(1);
+      await flush();
+      expect(res._isEndCalled()).toBe(true);
+      expect(res._getStatusCode()).toBe(500);
+      expect(JSON.parse(res._getData())).toEqual({ error: 'Database unavailable.' });
+      await done;
+    });
+
+    it('answers normally when the read settles at 1999 ms', async () => {
+      useDatabaseRead(
+        () =>
+          new Promise((resolve) =>
+            setTimeout(
+              () => resolve({ path: 'path/to/update.zip', updateId: 'test-update-id' }),
+              1999
+            )
+          )
+      );
+      (
+        UpdateHelper.getLatestUpdateBundlePathForRuntimeVersionAsync as jest.Mock
+      ).mockResolvedValue('path/to/update');
+      (UpdateHelper.createNoUpdateAvailableDirectiveAsync as jest.Mock).mockResolvedValue({
+        type: 'noUpdateAvailable',
+      });
+      (FormData as unknown as jest.Mock).mockImplementation(() => ({
+        append: jest.fn(),
+        getBoundary: () => 'boundary',
+        getBuffer: () => Buffer.from('mock-form-data'),
+      }));
+
+      const { req, res } = request();
+      const done = manifestEndpoint(req, res);
+      jest.advanceTimersByTime(1999);
+      await done;
+
+      expect(res._getStatusCode()).toBe(200);
+    });
+  });
+
   it.each([
     ['header', { headers: { 'expo-platform': 'ios', 'expo-runtime-version': '../x' } }],
     ['query', { query: { platform: 'ios', 'runtime-version': '../x' } }],

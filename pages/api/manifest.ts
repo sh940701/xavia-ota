@@ -9,6 +9,7 @@ import { HashHelper } from '../../apiUtils/helpers/HashHelper';
 import { LruCache, releaseCacheSize } from '../../apiUtils/helpers/LruCache';
 import { ReleaseHelper } from '../../apiUtils/helpers/ReleaseHelper';
 import { UpdateHelper, NoUpdateAvailableError } from '../../apiUtils/helpers/UpdateHelper';
+import { DEADLINE_MS, withDeadline } from '../../apiUtils/helpers/withDeadline';
 import { ZipHelper } from '../../apiUtils/helpers/ZipHelper';
 import { getLogger } from '../../apiUtils/logger';
 import { DatabaseFactory } from '../../apiUtils/database/DatabaseFactory';
@@ -83,8 +84,11 @@ export default async function manifestEndpoint(req: NextApiRequest, res: NextApi
 
   let releaseRecord;
   try {
-    releaseRecord = await DatabaseFactory.getDatabase().getLatestReleaseRecordForRuntimeVersion(
-      runtimeVersion
+    // The pool's own timeouts are longer, because the dashboard's queries share them.
+    releaseRecord = await withDeadline(
+      DatabaseFactory.getDatabase().getLatestReleaseRecordForRuntimeVersion(runtimeVersion),
+      DEADLINE_MS,
+      'Release lookup'
     );
   } catch (error) {
     logger.error(error);
