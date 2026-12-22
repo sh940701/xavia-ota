@@ -24,6 +24,11 @@ describe('ReleaseHelper', () => {
   it('turns the stamp into a stable ISO time', () => {
     expect(ReleaseHelper.createdAtFromStamp('20261222051033')).toBe('2026-12-22T05:10:33.000Z');
   });
+  it('keeps the id formula fixed', () => {
+    expect(ReleaseHelper.updateId(meta, '20261222051033')).toBe(
+      'f985cc7c-3ac8-63f1-1295-f077697dbb1c'
+    );
+  });
   it('gives the same bundle a different id per release', () => {
     const a = ReleaseHelper.updateId(meta, '20261222051033');
     const b = ReleaseHelper.updateId(meta, '20261222051034');

@@ -120,4 +120,28 @@ describe('Rollback API', () => {
     expect(release.updateId).toBe(ReleaseHelper.updateId(metadata, '20261222051033'));
     expect(release.updateId).not.toBe(ReleaseHelper.updateId(metadata, '20261201000000'));
   });
+
+  it('should not release a rollback source whose metadata cannot be read', async () => {
+    (ZipHelper.getFileFromZip as jest.Mock).mockRejectedValue(new Error('File not found in zip'));
+    const mockStorage = { copyFile: jest.fn() };
+    const mockDatabase = { createRelease: jest.fn() };
+    (StorageFactory.getStorage as jest.Mock).mockReturnValue(mockStorage);
+    (DatabaseFactory.getDatabase as jest.Mock).mockReturnValue(mockDatabase);
+    jest.spyOn(console, 'error').mockImplementationOnce(() => {});
+
+    const { req, res } = createMocks({
+      method: 'POST',
+      headers: { cookie: buildAuthCookie() },
+      body: {
+        path: 'updates/1.0.0/20261201000000.zip',
+        runtimeVersion: '1.0.0',
+        commitHash: 'abc123',
+      },
+    });
+    await rollbackHandler(req, res);
+
+    expect(res._getStatusCode()).toBe(500);
+    expect(mockStorage.copyFile).not.toHaveBeenCalled();
+    expect(mockDatabase.createRelease).not.toHaveBeenCalled();
+  });
 });
