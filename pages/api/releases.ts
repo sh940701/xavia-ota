@@ -54,6 +54,7 @@ export default async function releasesHandler(req: NextApiRequest, res: NextApiR
           size: file.metadata.size,
           commitHash,
           commitMessage: release?.commitMessage,
+          updateId: release?.updateId || null,
           downloads: downloads || { ios: 0, android: 0, total: 0 },
         });
       }

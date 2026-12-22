@@ -192,6 +192,7 @@ export class SupabaseDatabase implements DatabaseInterface {
       size: release.size,
       commitHash: release.commit_hash,
       commitMessage: release.commit_message,
+      updateId: release.update_id,
     }));
   }
 }

@@ -26,6 +26,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { FaApple, FaAndroid, FaCloudDownloadAlt } from 'react-icons/fa';
 import { SlRefresh } from 'react-icons/sl';
 
+import { activeReleasePaths } from '../apiUtils/helpers/activeReleases';
 import { requireAdminPageAuth } from '../apiUtils/helpers/AuthHelper';
 import Layout from '../components/Layout';
 import { showToast } from '../components/toast';
@@ -44,6 +45,7 @@ interface Release {
   size: number;
   commitHash: string | null;
   commitMessage: string | null;
+  updateId: string | null;
   downloads: Downloads;
 }
 
@@ -111,7 +113,7 @@ export default function ReleasesPage() {
     }));
   }, [sortedReleases]);
 
-  const newestReleaseId = sortedReleases.length > 0 ? sortedReleases[0].id : null;
+  const activePaths = useMemo(() => activeReleasePaths(releases), [releases]);
 
   const thStyle = {
     color: 'gray.500',
@@ -226,6 +228,7 @@ export default function ReleasesPage() {
                 <Thead>
                   <Tr bg="gray.50">
                     <Th {...thStyle}>Name</Th>
+                    <Th {...thStyle}>Update ID</Th>
                     <Th {...thStyle}>Commit Hash</Th>
                     <Th {...thStyle}>Commit Message</Th>
                     <Th {...thStyle}>Timestamp (UTC)</Th>
@@ -246,6 +249,18 @@ export default function ReleasesPage() {
                       <Td py={4}>
                         <Text fontSize="sm" color="gray.700" fontWeight="500">
                           {release.path}
+                        </Text>
+                      </Td>
+                      <Td py={4}>
+                        {/* The app reports "<runtime> <these 8 characters>" to the server. */}
+                        <Text
+                          title={release.updateId ?? undefined}
+                          fontSize="xs"
+                          color="gray.500"
+                          fontFamily="mono"
+                          whiteSpace="nowrap"
+                        >
+                          {release.updateId?.slice(0, 8) ?? '-'}
                         </Text>
                       </Td>
                       <Td py={4}>
@@ -292,7 +307,7 @@ export default function ReleasesPage() {
                         </Text>
                       </Td>
                       <Td py={4}>
-                        {release.id === newestReleaseId && newestReleaseId !== null ? (
+                        {activePaths.has(release.path) ? (
                           <Badge
                             colorScheme="green"
                             variant="subtle"

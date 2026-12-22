@@ -28,6 +28,7 @@ Object {
       "runtimeVersion": "1.0.0",
       "size": 1000,
       "timestamp": "2024-03-20T00:00:00Z",
+      "updateId": null,
     },
   ],
 }
