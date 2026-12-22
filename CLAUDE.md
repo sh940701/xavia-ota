@@ -147,7 +147,7 @@ Deploying this version to an existing server (fitters-log included) changes the 
 - 400: missing field, wrong upload key, invalid `runtimeVersion`, not a zip, no readable `metadata.json`, no `ios` or no `android` bundle in `fileMetadata`, or no `expoconfig.json` or listed bundle file in the zip. Nothing is stored. An upload must contain both platforms.
 - 409: a release with the same second already exists; retry. This is check-then-write, so two requests in the same second can still both pass. `POST /api/rollback` answers 409 the same way.
 - A commit message longer than 255 characters is cut to 255, not rejected (`rollback` does the same).
-- 500 after the zip was stored (for example the database insert failed) leaves the zip in storage. Devices already on the previous recorded release do not get it, other devices do, and its downloads are not tracked. Upload again.
+- 500 after the zip was stored (for example the database insert failed) leaves the zip in storage. Devices are still offered the stored zip, because it is newer than the latest recorded release (another instance can lag by up to 10 s), but its downloads are not tracked. Upload again.
 
 ### Caches
 

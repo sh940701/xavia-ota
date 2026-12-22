@@ -72,6 +72,9 @@ describe('Manifest API', () => {
     } as unknown as DatabaseInterface;
 
     (DatabaseFactory.getDatabase as jest.Mock).mockReturnValue(mockDatabase);
+    (UpdateHelper.getLatestUpdateBundlePathForRuntimeVersionAsync as jest.Mock).mockResolvedValue(
+      'path/to/update'
+    );
 
     // Mock NoUpdateAvailable directive
     const mockNoUpdateDirective = { type: 'noUpdateAvailable' };
@@ -467,6 +470,39 @@ describe('Manifest API', () => {
       const res = await request();
 
       expect(res._getStatusCode()).toBe(200);
+    });
+
+    const rowFor = (stamp: string) => {
+      (DatabaseFactory.getDatabase as jest.Mock).mockReturnValue({
+        getLatestReleaseRecordForRuntimeVersion: jest
+          .fn()
+          .mockResolvedValue({ updateId: 'id-a', path: `updates/1.0.0/${stamp}.zip` }),
+        getReleaseByPath: jest.fn().mockResolvedValue(null),
+      });
+    };
+
+    it('offers a release that is newer in storage than the latest database row', async () => {
+      rowFor('20261222041033');
+      (HashHelper.convertSHA256HashToUUID as jest.Mock).mockReturnValue('id-b');
+
+      await request({ 'expo-current-update-id': 'id-a' });
+
+      expect(UpdateHelper.createNoUpdateAvailableDirectiveAsync).not.toHaveBeenCalled();
+      expect(sent()).toHaveLength(1);
+      expect(JSON.parse(sent()[0][1]).id).toBe('id-b');
+    });
+
+    it.each([
+      ['the same as', '20261222051033'],
+      ['newer than', '20261222061033'],
+    ])('answers noUpdateAvailable when the row is %s storage', async (_name, stamp) => {
+      rowFor(stamp);
+
+      await request({ 'expo-current-update-id': 'id-a' });
+
+      expect(UpdateHelper.createNoUpdateAvailableDirectiveAsync).toHaveBeenCalled();
+      expect(ZipHelper.getZipFromStorage).not.toHaveBeenCalled();
+      expect(sent()).toHaveLength(0);
     });
 
     it('serves the update to a client when the release row has no update id', async () => {

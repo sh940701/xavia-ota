@@ -93,19 +93,6 @@ export default async function manifestEndpoint(req: NextApiRequest, res: NextApi
     return;
   }
 
-  if (releaseRecord) {
-    const updateId = releaseRecord.updateId;
-
-    const currentUpdateId = req.headers['expo-current-update-id'];
-    if (currentUpdateId === updateId && protocolVersion === 1) {
-      logger.info('User is already running the latest release. Returning NoUpdateAvailable.', {
-        runtimeVersion,
-      });
-      await putNoUpdateAvailableInResponseAsync(req, res, protocolVersion);
-      return;
-    }
-  }
-
   let updateBundlePath: string;
   try {
     updateBundlePath = await UpdateHelper.getLatestUpdateBundlePathForRuntimeVersionAsync(
@@ -123,6 +110,21 @@ export default async function manifestEndpoint(req: NextApiRequest, res: NextApi
       error: error.message,
     });
     return;
+  }
+
+  // The row's order is not the publish order (failed insert, overlapping publishes), so storage
+  // wins when it holds a newer stamp. A row ahead of this process's cached lookup still counts.
+  if (releaseRecord && !(`${updateBundlePath}.zip` > releaseRecord.path)) {
+    const updateId = releaseRecord.updateId;
+
+    const currentUpdateId = req.headers['expo-current-update-id'];
+    if (currentUpdateId === updateId && protocolVersion === 1) {
+      logger.info('User is already running the latest release. Returning NoUpdateAvailable.', {
+        runtimeVersion,
+      });
+      await putNoUpdateAvailableInResponseAsync(req, res, protocolVersion);
+      return;
+    }
   }
 
   const updateType = await getTypeOfUpdateAsync(updateBundlePath);
