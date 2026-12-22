@@ -7,6 +7,7 @@ import { DatabaseFactory } from '../apiUtils/database/DatabaseFactory';
 import { StorageFactory } from '../apiUtils/storage/StorageFactory';
 import { ZipHelper } from '../apiUtils/helpers/ZipHelper';
 import { ReleaseHelper } from '../apiUtils/helpers/ReleaseHelper';
+import { UpdateHelper } from '../apiUtils/helpers/UpdateHelper';
 import uploadHandler from '../pages/api/upload';
 
 jest.mock('../apiUtils/database/DatabaseFactory');
@@ -131,6 +132,38 @@ describe('Upload API', () => {
     expect(first.updateId).toBe(ReleaseHelper.updateId(metadata, '20261222051033'));
     expect(second.updateId).toBe(ReleaseHelper.updateId(metadata, '20261222051034'));
     expect(first.updateId).not.toBe(second.updateId);
+  });
+
+  it('should invalidate the latest release cache once the zip is stored', async () => {
+    (formidable as unknown as jest.Mock).mockReturnValue({
+      parse: jest.fn().mockResolvedValue([
+        {
+          uploadKey: [process.env.UPLOAD_KEY],
+          runtimeVersion: ['1.0.0'],
+          commitHash: ['abc123'],
+        },
+        { file: [{ filepath: 'test.zip' }] },
+      ]),
+    });
+    jest.spyOn(fs, 'readFileSync').mockReturnValue(Buffer.from('test file content'));
+    (ZipHelper.getFileFromZip as jest.Mock).mockResolvedValue(
+      Buffer.from('{"fileMetadata":{"ios":{"bundle":"i.js"},"android":{"bundle":"a.js"}}}')
+    );
+    (StorageFactory.getStorage as jest.Mock).mockReturnValue({
+      uploadFile: jest.fn(async (path: string) => path),
+    });
+    (DatabaseFactory.getDatabase as jest.Mock).mockReturnValue({
+      createRelease: jest.fn().mockRejectedValue(new Error('db down')),
+    });
+    const invalidate = jest.spyOn(UpdateHelper, 'invalidateLatest');
+    jest.spyOn(console, 'error').mockImplementationOnce(() => {});
+
+    const { req, res } = createMocks({ method: 'POST' });
+    await uploadHandler(req, res);
+
+    // The zip is already the latest in storage, even though the database insert failed.
+    expect(res._getStatusCode()).toBe(500);
+    expect(invalidate).toHaveBeenCalledWith('1.0.0');
   });
 
   it.each([

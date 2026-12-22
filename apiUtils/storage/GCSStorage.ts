@@ -76,8 +76,9 @@ export class GCSStorage implements StorageInterface {
     }[]
   > {
     // GCS returns file names as fully qualified paths
+    // The trailing slash keeps `updates/2.9.1` from also matching `updates/2.9.10/`.
     const [files] = await this.storage.bucket(this.bucketName).getFiles({
-      prefix: directory,
+      prefix: directory.endsWith('/') ? directory : `${directory}/`,
     });
 
     return files.map((file: any) => ({

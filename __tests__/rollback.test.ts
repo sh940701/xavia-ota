@@ -3,6 +3,7 @@ import { createMocks } from 'node-mocks-http';
 import { DatabaseFactory } from '../apiUtils/database/DatabaseFactory';
 import { createSessionToken, SESSION_COOKIE_NAME } from '../apiUtils/helpers/AuthHelper';
 import { ReleaseHelper } from '../apiUtils/helpers/ReleaseHelper';
+import { UpdateHelper } from '../apiUtils/helpers/UpdateHelper';
 import { ZipHelper } from '../apiUtils/helpers/ZipHelper';
 import { StorageFactory } from '../apiUtils/storage/StorageFactory';
 import rollbackHandler from '../pages/api/rollback';
@@ -119,6 +120,33 @@ describe('Rollback API', () => {
     expect(release.path).toBe('updates/1.0.0/20261222051033.zip');
     expect(release.updateId).toBe(ReleaseHelper.updateId(metadata, '20261222051033'));
     expect(release.updateId).not.toBe(ReleaseHelper.updateId(metadata, '20261201000000'));
+  });
+
+  it('should invalidate the latest release cache once the zip is copied', async () => {
+    (ZipHelper.getFileFromZip as jest.Mock).mockResolvedValue(Buffer.from('{}'));
+    (StorageFactory.getStorage as jest.Mock).mockReturnValue({
+      copyFile: jest.fn().mockResolvedValue(true),
+    });
+    (DatabaseFactory.getDatabase as jest.Mock).mockReturnValue({
+      createRelease: jest.fn().mockRejectedValue(new Error('db down')),
+    });
+    const invalidate = jest.spyOn(UpdateHelper, 'invalidateLatest');
+    jest.spyOn(console, 'error').mockImplementationOnce(() => {});
+
+    const { req, res } = createMocks({
+      method: 'POST',
+      headers: { cookie: buildAuthCookie() },
+      body: {
+        path: 'updates/1.0.0/20261201000000.zip',
+        runtimeVersion: '1.0.0',
+        commitHash: 'abc123',
+      },
+    });
+    await rollbackHandler(req, res);
+
+    // The copy is already the latest in storage, even though the database insert failed.
+    expect(res._getStatusCode()).toBe(500);
+    expect(invalidate).toHaveBeenCalledWith('1.0.0');
   });
 
   it('should not release a rollback source whose metadata cannot be read', async () => {

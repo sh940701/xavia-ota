@@ -4,6 +4,7 @@ import { NextApiRequest, NextApiResponse } from 'next';
 import { DatabaseFactory } from '../../apiUtils/database/DatabaseFactory';
 import { requireAdminApiAuth } from '../../apiUtils/helpers/AuthHelper';
 import { ReleaseHelper } from '../../apiUtils/helpers/ReleaseHelper';
+import { UpdateHelper } from '../../apiUtils/helpers/UpdateHelper';
 import { ZipHelper } from '../../apiUtils/helpers/ZipHelper';
 import { StorageFactory } from '../../apiUtils/storage/StorageFactory';
 
@@ -46,6 +47,7 @@ export default async function rollbackHandler(req: NextApiRequest, res: NextApiR
     const updateId = ReleaseHelper.updateId(metadataJsonFile, timestamp);
 
     await storage.copyFile(path, newPath);
+    UpdateHelper.invalidateLatest(runtimeVersion);
 
     await DatabaseFactory.getDatabase().createRelease({
       path: newPath,

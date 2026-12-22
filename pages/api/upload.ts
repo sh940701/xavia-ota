@@ -9,6 +9,7 @@ import { StorageFactory } from '../../apiUtils/storage/StorageFactory';
 import AdmZip from 'adm-zip';
 import { ZipHelper } from '../../apiUtils/helpers/ZipHelper';
 import { ReleaseHelper } from '../../apiUtils/helpers/ReleaseHelper';
+import { UpdateHelper } from '../../apiUtils/helpers/UpdateHelper';
 
 export const config = {
   api: {
@@ -70,6 +71,7 @@ export default async function uploadHandler(req: NextApiRequest, res: NextApiRes
     const updateId = ReleaseHelper.updateId(metadataJsonFile, timestamp);
 
     const path = await storage.uploadFile(`${updatePath}/${timestamp}.zip`, zipContent);
+    UpdateHelper.invalidateLatest(runtimeVersion);
 
     await DatabaseFactory.getDatabase().createRelease({
       path,

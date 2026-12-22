@@ -24,26 +24,42 @@ export type GetAssetMetadataArg =
       platform: string;
     };
 
+const LATEST_TTL_MS = 10000;
+
 export class UpdateHelper {
+  private static latestCache = new Map<string, { path: string; at: number }>();
+
+  static invalidateLatest(runtimeVersion: string): void {
+    this.latestCache.delete(runtimeVersion);
+  }
+
+  static resetCachesForTest(): void {
+    this.latestCache.clear();
+  }
+
   static async getLatestUpdateBundlePathForRuntimeVersionAsync(
     runtimeVersion: string
   ): Promise<string> {
+    const cached = this.latestCache.get(runtimeVersion);
+    if (cached && Date.now() - cached.at < LATEST_TTL_MS) {
+      return cached.path;
+    }
+
     const storage = StorageFactory.getStorage();
     const updatesDirectoryForRuntimeVersion = `updates/${runtimeVersion}`;
-
-    if (!(await storage.fileExists(updatesDirectoryForRuntimeVersion))) {
-      throw new NoUpdateAvailableError();
-    }
 
     const zipFiles = (await storage.listFiles(updatesDirectoryForRuntimeVersion))
       .filter((file) => file.name.endsWith('.zip'))
       .sort((a, b) => parseInt(b.name.split('.')[0], 10) - parseInt(a.name.split('.')[0], 10));
 
     if (!zipFiles.length) {
-      throw new Error(`No updates found for runtime version: ${runtimeVersion}`);
+      // Not cached: runtimeVersion comes from the client, so misses would grow the map unbounded.
+      throw new NoUpdateAvailableError();
     }
 
-    return `${updatesDirectoryForRuntimeVersion}/${zipFiles[0].name.replace('.zip', '')}`;
+    const path = `${updatesDirectoryForRuntimeVersion}/${zipFiles[0].name.replace('.zip', '')}`;
+    this.latestCache.set(runtimeVersion, { path, at: Date.now() });
+    return path;
   }
 
   static async getAssetMetadataAsync(arg: GetAssetMetadataArg) {
