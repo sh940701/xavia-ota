@@ -1,29 +1,28 @@
 import AdmZip from 'adm-zip';
 
+import { LruCache, releaseCacheSize } from './LruCache';
 import { StorageFactory } from '../storage/StorageFactory';
 
 export class FileNotFoundInZipError extends Error {}
 
-interface CachedZip {
-  zip: AdmZip;
-  timestamp: number;
-}
-
 export class ZipHelper {
-  private static zipCache: Map<string, CachedZip> = new Map();
-  private static readonly CACHE_DURATION = 5 * 60 * 1000; // 5 minutes
+  // A release zip never changes, so there is no TTL. The promise is kept so that
+  // concurrent requests share one download.
+  private static zipCache = new LruCache<Promise<AdmZip>>(releaseCacheSize);
 
-  static async getZipFromStorage(updateBundlePath: string): Promise<AdmZip> {
-    const storage = StorageFactory.getStorage();
-    const cached = this.zipCache.get(updateBundlePath);
+  static resetCacheForTest(): void {
+    this.zipCache.clear();
+  }
 
-    if (cached && Date.now() - cached.timestamp < this.CACHE_DURATION) {
-      return cached.zip;
+  static getZipFromStorage(updateBundlePath: string): Promise<AdmZip> {
+    let zip = this.zipCache.get(updateBundlePath);
+    if (!zip) {
+      zip = StorageFactory.getStorage()
+        .downloadFile(`${updateBundlePath}.zip`)
+        .then((buffer) => new AdmZip(buffer));
+      this.zipCache.set(updateBundlePath, zip);
+      zip.catch(() => this.zipCache.delete(updateBundlePath));
     }
-
-    const zipBuffer = await storage.downloadFile(`${updateBundlePath}.zip`);
-    const zip = new AdmZip(zipBuffer);
-    this.zipCache.set(updateBundlePath, { zip, timestamp: Date.now() });
     return zip;
   }
 

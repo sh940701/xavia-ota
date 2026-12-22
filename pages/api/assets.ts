@@ -1,11 +1,33 @@
+import { promisify } from 'util';
+import zlib from 'zlib';
+
+import AdmZip from 'adm-zip';
 import mime from 'mime';
 import { NextApiRequest, NextApiResponse } from 'next';
 import nullthrows from 'nullthrows';
 
+import { LruCache, releaseCacheSize } from '../../apiUtils/helpers/LruCache';
 import { ReleaseHelper } from '../../apiUtils/helpers/ReleaseHelper';
 import { UpdateHelper } from '../../apiUtils/helpers/UpdateHelper';
 import { FileNotFoundInZipError, ZipHelper } from '../../apiUtils/helpers/ZipHelper';
 import { StorageFactory } from '../../apiUtils/storage/StorageFactory';
+
+// Only launch bundles are compressed ahead: they are large and every device asks for one.
+const gzipCache = new LruCache<Promise<Buffer>>(() => releaseCacheSize() * 2);
+
+export function resetAssetCacheForTest(): void {
+  gzipCache.clear();
+}
+
+function getCompressed(key: string, read: () => Promise<Buffer>): Promise<Buffer> {
+  let compressed = gzipCache.get(key);
+  if (!compressed) {
+    compressed = read().then((buffer) => promisify(zlib.gzip)(buffer));
+    gzipCache.set(key, compressed);
+    compressed.catch(() => gzipCache.delete(key));
+  }
+  return compressed;
+}
 
 export default async function assetsEndpoint(req: NextApiRequest, res: NextApiResponse) {
   const { asset: assetPath, runtimeVersion, platform, release } = req.query;
@@ -45,7 +67,7 @@ export default async function assetsEndpoint(req: NextApiRequest, res: NextApiRe
       ? `updates/${runtimeVersion}/${release}`
       : await UpdateHelper.getLatestUpdateBundlePathForRuntimeVersionAsync(runtimeVersion);
 
-    let zip;
+    let zip: AdmZip;
     try {
       zip = await ZipHelper.getZipFromStorage(updateBundlePath);
     } catch (error) {
@@ -70,9 +92,14 @@ export default async function assetsEndpoint(req: NextApiRequest, res: NextApiRe
       return assetNotFound();
     }
 
+    const compress = isLaunchAsset && !!req.headers['accept-encoding']?.includes('gzip');
+    const read = () => ZipHelper.getFileFromZip(zip, assetPath);
+
     let asset: Buffer;
     try {
-      asset = await ZipHelper.getFileFromZip(zip, assetPath);
+      asset = compress
+        ? await getCompressed(`${updateBundlePath}\n${assetPath}`, read)
+        : await read();
     } catch (error) {
       if (error instanceof FileNotFoundInZipError) {
         return assetNotFound();
@@ -85,6 +112,13 @@ export default async function assetsEndpoint(req: NextApiRequest, res: NextApiRe
       'content-type',
       isLaunchAsset ? 'application/javascript' : nullthrows(mime.getType(assetMetadata.ext))
     );
+    if (isLaunchAsset) {
+      // Both variants share one URL, so caches must key on the request's encoding.
+      res.setHeader('vary', 'Accept-Encoding');
+    }
+    if (compress) {
+      res.setHeader('content-encoding', 'gzip');
+    }
     if (release) {
       // A release zip never changes, so a pinned URL can be cached forever.
       res.setHeader('cache-control', 'public, max-age=31536000, immutable');

@@ -6,7 +6,7 @@ import { ConfigHelper } from '../apiUtils/helpers/ConfigHelper';
 import { UpdateHelper, NoUpdateAvailableError } from '../apiUtils/helpers/UpdateHelper';
 import { ZipHelper } from '../apiUtils/helpers/ZipHelper';
 import { HashHelper } from '../apiUtils/helpers/HashHelper';
-import manifestEndpoint from '../pages/api/manifest';
+import manifestEndpoint, { resetManifestCacheForTest } from '../pages/api/manifest';
 import { DatabaseFactory } from '../apiUtils/database/DatabaseFactory';
 import { DatabaseInterface, Release } from '../apiUtils/database/DatabaseInterface';
 
@@ -20,6 +20,7 @@ jest.mock('form-data');
 describe('Manifest API', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    resetManifestCacheForTest();
   });
 
   it('should return 405 for non-GET requests', async () => {
@@ -349,5 +350,96 @@ describe('Manifest API', () => {
 
     expect(res._getStatusCode()).toBe(200);
     expect(UpdateHelper.createNoUpdateAvailableDirectiveAsync).toHaveBeenCalled();
+  });
+
+  describe('manifest cache', () => {
+    const getAsset = UpdateHelper.getAssetMetadataAsync as jest.Mock;
+    const sign = HashHelper.signRSASHA256 as jest.Mock;
+    const createTracking = jest.fn();
+    const append = jest.fn();
+
+    const request = async (headers: Record<string, string> = {}) => {
+      const { req, res } = createMocks({
+        method: 'GET',
+        headers: {
+          'expo-platform': 'ios',
+          'expo-runtime-version': '1.0.0',
+          'expo-protocol-version': '1',
+          ...headers,
+        },
+      });
+      await manifestEndpoint(req, res);
+      return res;
+    };
+    const sent = () => append.mock.calls.filter(([name]) => name === 'manifest');
+
+    beforeEach(() => {
+      (DatabaseFactory.getDatabase as jest.Mock).mockReturnValue({
+        getLatestReleaseRecordForRuntimeVersion: jest.fn().mockResolvedValue(null),
+        getReleaseByPath: jest.fn().mockResolvedValue({ id: 'release-id' }),
+        createTracking,
+      });
+      (UpdateHelper.getLatestUpdateBundlePathForRuntimeVersionAsync as jest.Mock).mockResolvedValue(
+        'updates/1.0.0/20261222051033'
+      );
+      const platformMetadata = { assets: [{ path: 'test.png', ext: 'png' }], bundle: 'b.js' };
+      (UpdateHelper.getMetadataAsync as jest.Mock).mockResolvedValue({
+        metadataJson: { fileMetadata: { ios: platformMetadata, android: platformMetadata } },
+        createdAt: '2026-12-22T05:10:33.000Z',
+        id: 'test-id',
+      });
+      getAsset.mockImplementation(async ({ filePath, platform }) => ({
+        key: filePath,
+        url: `${platform}/${filePath}`,
+      }));
+      (HashHelper.convertSHA256HashToUUID as jest.Mock).mockReturnValue('test-uuid');
+      (ConfigHelper.getExpoConfigAsync as jest.Mock).mockResolvedValue({});
+      (ConfigHelper.getPrivateKey as jest.Mock).mockReturnValue('private-key');
+      sign.mockReturnValue('signature');
+      (ZipHelper.getZipFromStorage as jest.Mock).mockResolvedValue({ getEntry: () => null });
+      (FormData as unknown as jest.Mock).mockImplementation(() => ({
+        append,
+        getBoundary: () => 'boundary',
+        getBuffer: () => Buffer.from('mock-form-data'),
+      }));
+    });
+
+    it('builds the manifest of a release once and still tracks every download', async () => {
+      await request();
+      await request();
+
+      expect(getAsset).toHaveBeenCalledTimes(2);
+      expect(sent()).toHaveLength(2);
+      expect(sent()[1][1]).toBe(sent()[0][1]);
+      expect(createTracking).toHaveBeenCalledTimes(2);
+    });
+
+    it('builds another platform separately', async () => {
+      await request();
+      await request({ 'expo-platform': 'android' });
+
+      expect(getAsset).toHaveBeenCalledTimes(4);
+      expect(JSON.parse(sent()[1][1]).launchAsset.url).toBe('android/b.js');
+    });
+
+    it('signs a cached manifest when a signature is first asked for, and only then', async () => {
+      await request();
+      expect(sign).not.toHaveBeenCalled();
+
+      await request({ 'expo-expect-signature': 'sig' });
+      await request({ 'expo-expect-signature': 'sig' });
+
+      expect(sign).toHaveBeenCalledTimes(1);
+      expect(sign).toHaveBeenCalledWith(sent()[0][1], 'private-key');
+      expect(sent()[2][2].header['expo-signature']).toBeDefined();
+    });
+
+    it('answers noUpdateAvailable from a cached manifest', async () => {
+      await request();
+      await request({ 'expo-current-update-id': 'test-uuid' });
+
+      expect(UpdateHelper.createNoUpdateAvailableDirectiveAsync).toHaveBeenCalled();
+      expect(sent()).toHaveLength(1);
+    });
   });
 });

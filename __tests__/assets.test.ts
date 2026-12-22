@@ -1,9 +1,11 @@
+import zlib from 'zlib';
+
 import { createMocks } from 'node-mocks-http';
 
 import { UpdateHelper } from '../apiUtils/helpers/UpdateHelper';
 import { FileNotFoundInZipError, ZipHelper } from '../apiUtils/helpers/ZipHelper';
 import { StorageFactory } from '../apiUtils/storage/StorageFactory';
-import assetsEndpoint from '../pages/api/assets';
+import assetsEndpoint, { resetAssetCacheForTest } from '../pages/api/assets';
 
 jest.mock('../apiUtils/helpers/UpdateHelper');
 // The error class stays real: the endpoint tells a missing file apart with `instanceof`.
@@ -187,6 +189,75 @@ describe('Assets API', () => {
 
       expect(res._getStatusCode()).toBe(500);
       expect(res.getHeader('cache-control')).toBeUndefined();
+    });
+  });
+
+  describe('compressed bundle', () => {
+    const bundle = Buffer.from('console.log("bundle");'.repeat(100));
+    const getFile = ZipHelper.getFileFromZip as jest.Mock;
+
+    const request = async (asset: string, acceptEncoding?: string) => {
+      const { req, res } = createMocks({
+        method: 'GET',
+        query: { asset, platform: 'ios', runtimeVersion: '2.9.1', release: '20261222051033' },
+        headers: acceptEncoding ? { 'accept-encoding': acceptEncoding } : {},
+      });
+      await assetsEndpoint(req, res);
+      return res;
+    };
+
+    beforeEach(() => {
+      resetAssetCacheForTest();
+      (UpdateHelper.getMetadataAsync as jest.Mock).mockResolvedValue({
+        metadataJson: {
+          fileMetadata: { ios: { assets: [{ path: 'assets/abc', ext: 'png' }], bundle: 'b.js' } },
+        },
+      });
+      (ZipHelper.getZipFromStorage as jest.Mock).mockResolvedValue({});
+      getFile.mockResolvedValue(bundle);
+    });
+
+    afterEach(() => {
+      jest.restoreAllMocks();
+    });
+
+    it('compresses the bundle once and serves it to clients that accept gzip', async () => {
+      const gzip = jest.spyOn(zlib, 'gzip');
+
+      for (const res of [await request('b.js', 'br, gzip'), await request('b.js', 'gzip')]) {
+        expect(res._getStatusCode()).toBe(200);
+        expect(res.getHeader('content-encoding')).toBe('gzip');
+        expect(res.getHeader('vary')).toBe('Accept-Encoding');
+        expect(res.getHeader('content-type')).toBe('application/javascript');
+        expect(zlib.gunzipSync(res._getBuffer())).toEqual(bundle);
+      }
+      expect(gzip).toHaveBeenCalledTimes(1);
+      expect(getFile).toHaveBeenCalledTimes(1);
+    });
+
+    it('serves the original bundle to a client that does not accept gzip', async () => {
+      await request('b.js', 'gzip');
+      const res = await request('b.js');
+
+      expect(res.getHeader('content-encoding')).toBeUndefined();
+      expect(res.getHeader('vary')).toBe('Accept-Encoding');
+      expect(res._getBuffer()).toEqual(bundle);
+    });
+
+    it('does not compress other assets', async () => {
+      const res = await request('assets/abc', 'gzip');
+
+      expect(res.getHeader('content-encoding')).toBeUndefined();
+      expect(res.getHeader('vary')).toBeUndefined();
+      expect(res._getBuffer()).toEqual(bundle);
+    });
+
+    it('does not remember a bundle that could not be read', async () => {
+      jest.spyOn(console, 'error').mockImplementation(() => {});
+      getFile.mockRejectedValueOnce(new Error('corrupt'));
+
+      expect((await request('b.js', 'gzip'))._getStatusCode()).toBe(500);
+      expect((await request('b.js', 'gzip'))._getStatusCode()).toBe(200);
     });
   });
 });
