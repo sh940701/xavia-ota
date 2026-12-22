@@ -7,6 +7,7 @@ import { ConfigHelper } from '../../apiUtils/helpers/ConfigHelper';
 import { DictionaryHelper } from '../../apiUtils/helpers/DictionaryHelper';
 import { HashHelper } from '../../apiUtils/helpers/HashHelper';
 import { LruCache, releaseCacheSize } from '../../apiUtils/helpers/LruCache';
+import { ReleaseHelper } from '../../apiUtils/helpers/ReleaseHelper';
 import { UpdateHelper, NoUpdateAvailableError } from '../../apiUtils/helpers/UpdateHelper';
 import { ZipHelper } from '../../apiUtils/helpers/ZipHelper';
 import { getLogger } from '../../apiUtils/logger';
@@ -71,6 +72,12 @@ export default async function manifestEndpoint(req: NextApiRequest, res: NextApi
     res.json({
       error: 'No runtimeVersion provided.',
     });
+    return;
+  }
+
+  if (!ReleaseHelper.isRuntimeVersion(runtimeVersion)) {
+    res.statusCode = 400;
+    res.json({ error: 'Invalid runtimeVersion.' });
     return;
   }
 

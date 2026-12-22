@@ -43,6 +43,12 @@ export default async function assetsEndpoint(req: NextApiRequest, res: NextApiRe
     return;
   }
 
+  if (!ReleaseHelper.isRuntimeVersion(runtimeVersion)) {
+    res.statusCode = 400;
+    res.json({ error: 'Invalid runtimeVersion.' });
+    return;
+  }
+
   // Manifests issued before release pinning have no `release`; they get the latest zip.
   if (release !== undefined && (typeof release !== 'string' || !ReleaseHelper.isStamp(release))) {
     res.statusCode = 400;

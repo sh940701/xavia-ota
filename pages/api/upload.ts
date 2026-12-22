@@ -50,6 +50,11 @@ export default async function uploadHandler(req: NextApiRequest, res: NextApiRes
       return;
     }
 
+    if (!ReleaseHelper.isRuntimeVersion(runtimeVersion)) {
+      res.status(400).json({ error: 'Invalid runtimeVersion' });
+      return;
+    }
+
     const storage = StorageFactory.getStorage();
     const timestamp = moment().utc().format('YYYYMMDDHHmmss');
     const updatePath = `updates/${runtimeVersion}`;

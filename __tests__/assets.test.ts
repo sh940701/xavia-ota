@@ -276,4 +276,21 @@ describe('Assets API', () => {
       expect((await request('b.js', 'gzip'))._getStatusCode()).toBe(200);
     });
   });
+
+  it.each(['../x', '..', 'a/b', 'a'.repeat(65)])(
+    'rejects runtimeVersion %p without reading storage',
+    async (runtimeVersion) => {
+      const { req, res } = createMocks({
+        method: 'GET',
+        query: { asset: 'test.png', platform: 'ios', runtimeVersion },
+      });
+      await assetsEndpoint(req, res);
+
+      expect(res._getStatusCode()).toBe(400);
+      expect(res._getJSONData()).toEqual({ error: 'Invalid runtimeVersion.' });
+      expect(UpdateHelper.getLatestUpdateBundlePathForRuntimeVersionAsync).not.toHaveBeenCalled();
+      expect(ZipHelper.getZipFromStorage).not.toHaveBeenCalled();
+      expect(StorageFactory.getStorage).not.toHaveBeenCalled();
+    }
+  );
 });

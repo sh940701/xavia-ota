@@ -519,4 +519,18 @@ describe('Manifest API', () => {
     expect(res._getStatusCode()).toBe(500);
     expect(JSON.parse(res._getData())).toEqual({ error: 'Database unavailable.' });
   });
+
+  it.each([
+    ['header', { headers: { 'expo-platform': 'ios', 'expo-runtime-version': '../x' } }],
+    ['query', { query: { platform: 'ios', 'runtime-version': '../x' } }],
+  ] as const)('rejects an unsafe runtimeVersion in the %s', async (_name, request) => {
+    const { req, res } = createMocks({ method: 'GET', ...(request as object) });
+    await manifestEndpoint(req, res);
+
+    expect(res._getStatusCode()).toBe(400);
+    expect(JSON.parse(res._getData())).toEqual({ error: 'Invalid runtimeVersion.' });
+    expect(DatabaseFactory.getDatabase).not.toHaveBeenCalled();
+    expect(UpdateHelper.getLatestUpdateBundlePathForRuntimeVersionAsync).not.toHaveBeenCalled();
+    expect(ZipHelper.getZipFromStorage).not.toHaveBeenCalled();
+  });
 });

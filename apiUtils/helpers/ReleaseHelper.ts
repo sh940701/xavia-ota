@@ -6,6 +6,11 @@ export class ReleaseHelper {
     return /^\d{14}$/.test(value);
   }
 
+  // runtimeVersion comes from the client and becomes part of storage paths and cache keys.
+  static isRuntimeVersion(value: string): boolean {
+    return /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(value);
+  }
+
   static stampFromBundlePath(updateBundlePath: string): string {
     const stamp =
       updateBundlePath

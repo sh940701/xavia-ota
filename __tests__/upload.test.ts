@@ -207,12 +207,12 @@ describe('Upload API', () => {
     expect(mockDatabase.createRelease).not.toHaveBeenCalled();
   });
 
-  const uploadWith = async (uploadKey: string, commitMessage = 'm') => {
+  const uploadWith = async (uploadKey: string, commitMessage = 'm', runtimeVersion = '1.0.0') => {
     (formidable as unknown as jest.Mock).mockReturnValue({
       parse: jest.fn().mockResolvedValue([
         {
           uploadKey: [uploadKey],
-          runtimeVersion: ['1.0.0'],
+          runtimeVersion: [runtimeVersion],
           commitHash: ['abc123'],
           commitMessage: [commitMessage],
         },
@@ -270,6 +270,16 @@ describe('Upload API', () => {
     expect(JSON.parse(res._getData())).toEqual({ error: 'Invalid zip file.' });
     expect(storage.uploadFile).not.toHaveBeenCalled();
     expect(database.createRelease).not.toHaveBeenCalled();
+  });
+
+  it('should reject an unsafe runtimeVersion before touching storage', async () => {
+    const { res } = await uploadWith(process.env.UPLOAD_KEY as string, 'm', '../x');
+
+    expect(res._getStatusCode()).toBe(400);
+    expect(JSON.parse(res._getData())).toEqual({ error: 'Invalid runtimeVersion' });
+    expect(AdmZip).not.toHaveBeenCalled();
+    expect(StorageFactory.getStorage).not.toHaveBeenCalled();
+    expect(DatabaseFactory.getDatabase).not.toHaveBeenCalled();
   });
 
   it('should return 400 for missing required fields', async () => {

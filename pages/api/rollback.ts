@@ -30,6 +30,12 @@ export default async function rollbackHandler(req: NextApiRequest, res: NextApiR
     return;
   }
 
+  // The body is JSON, and the pattern test alone would coerce an array to a string.
+  if (typeof runtimeVersion !== 'string' || !ReleaseHelper.isRuntimeVersion(runtimeVersion)) {
+    res.status(400).json({ error: 'Invalid runtimeVersion' });
+    return;
+  }
+
   if (!commitHash) {
     res.status(400).json({ error: 'Missing commitHash' });
     return;

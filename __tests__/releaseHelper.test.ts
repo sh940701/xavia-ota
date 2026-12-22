@@ -36,6 +36,16 @@ describe('ReleaseHelper', () => {
     expect(a).not.toBe(b);
     expect(ReleaseHelper.updateId(meta, '20261222051033')).toBe(a);
   });
+
+  it.each(['1', '2.9.1', '1.0.0-rc_1', 'a'.repeat(64)])('accepts runtime version %p', (value) => {
+    expect(ReleaseHelper.isRuntimeVersion(value)).toBe(true);
+  });
+  it.each(['', '.', '..', '../x', 'a/b', '-1', '1.0 0', '1.0.0\n', 'a'.repeat(65)])(
+    'rejects runtime version %p',
+    (value) => {
+      expect(ReleaseHelper.isRuntimeVersion(value)).toBe(false);
+    }
+  );
 });
 
 describe('UpdateHelper.getMetadataAsync', () => {

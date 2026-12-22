@@ -194,4 +194,19 @@ describe('Rollback API', () => {
     expect(mockStorage.copyFile).not.toHaveBeenCalled();
     expect(mockDatabase.createRelease).not.toHaveBeenCalled();
   });
+
+  it.each(['../x', ['1.0.0']])('should reject runtimeVersion %p', async (runtimeVersion) => {
+    const { req, res } = createMocks({
+      method: 'POST',
+      headers: { cookie: buildAuthCookie() },
+      body: { path: 'updates/1.0.0/20261201000000.zip', runtimeVersion, commitHash: 'abc123' },
+    });
+    await rollbackHandler(req, res);
+
+    expect(res._getStatusCode()).toBe(400);
+    expect(JSON.parse(res._getData())).toEqual({ error: 'Invalid runtimeVersion' });
+    expect(ZipHelper.getZipFromStorage).not.toHaveBeenCalled();
+    expect(StorageFactory.getStorage).not.toHaveBeenCalled();
+    expect(DatabaseFactory.getDatabase).not.toHaveBeenCalled();
+  });
 });
