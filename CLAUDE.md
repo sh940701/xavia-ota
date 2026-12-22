@@ -125,9 +125,13 @@ A second, planned deployment of the same image: GCS storage and Postgres (Cloud 
 ### Build and roll out
 
 ```bash
-gcloud builds submit --project=syeong-<env> --config=cloudbuild.yaml \
-  --substitutions=SHORT_SHA=$(git rev-parse --short HEAD),_REGION=us-central1,_AR_REPO=us-central1-docker.pkg.dev/syeong-<env>/syeong-ota-<env>,_MIG_NAME=syeong-ota-mig-<env> .
+IMG=us-central1-docker.pkg.dev/syeong-<env>/syeong-ota-<env>/ota   # once per machine: gcloud auth configure-docker us-central1-docker.pkg.dev
+docker build --platform=linux/amd64 -f dockerfile -t "${IMG}:$(git rev-parse --short HEAD)" -t "${IMG}:latest" .
+docker push "${IMG}:$(git rev-parse --short HEAD)" && docker push "${IMG}:latest"
+gcloud compute instance-groups managed rolling-action replace syeong-ota-mig-<env> --region=us-central1 --project=syeong-<env> --max-surge=1 --max-unavailable=0
 ```
+
+`gcloud builds submit` with `cloudbuild.yaml` and Syeong substitutions does not work in the Syeong projects yet (dev, 2026-12-22): the build runs as the Compute Engine default service account, which cannot read the source bucket. It needs a dedicated build service account in `syeong-infra-gcp` first.
 
 Deploying this version to an existing server (fitters-log included) changes the latest release's update id once; see "Upgrading an existing deployment".
 
