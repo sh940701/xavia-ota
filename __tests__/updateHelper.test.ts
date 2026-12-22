@@ -217,9 +217,7 @@ describe('UpdateHelper latest release when storage is slow or failing', () => {
   it('drops a listing that started before invalidateLatest', async () => {
     await knowA();
     let finishOld: (files: typeof zipA) => void = () => {};
-    storage.listFiles.mockImplementationOnce(
-      () => new Promise((resolve) => (finishOld = resolve))
-    );
+    storage.listFiles.mockImplementationOnce(() => new Promise((resolve) => (finishOld = resolve)));
     track(latest());
 
     UpdateHelper.invalidateLatest('2.9.1');
@@ -238,9 +236,7 @@ describe('UpdateHelper latest release when storage is slow or failing', () => {
   it('starts a new listing once one is 2 s old, and ignores the old one finishing late', async () => {
     await knowA();
     let finishOld: (files: typeof zipA) => void = () => {};
-    storage.listFiles.mockImplementationOnce(
-      () => new Promise((resolve) => (finishOld = resolve))
-    );
+    storage.listFiles.mockImplementationOnce(() => new Promise((resolve) => (finishOld = resolve)));
     const first = track(latest());
     await after(2000);
     expect(first.value).toBe(A);
@@ -288,9 +284,7 @@ describe('UpdateHelper latest release when storage is slow or failing', () => {
   it('keeps sharing the newer listing when an older one settles', async () => {
     await knowA();
     let finishOld: (files: typeof zipA) => void = () => {};
-    storage.listFiles.mockImplementationOnce(
-      () => new Promise((resolve) => (finishOld = resolve))
-    );
+    storage.listFiles.mockImplementationOnce(() => new Promise((resolve) => (finishOld = resolve)));
     track(latest());
     await after(2000);
 

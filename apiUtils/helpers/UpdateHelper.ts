@@ -40,7 +40,10 @@ export class UpdateHelper {
   // Raised by every upload and rollback. A listing started before one may not write afterwards.
   private static invalidations = 0;
   // The newest listing per runtime, while it runs, so that requests can share it.
-  private static listings = new Map<string, { promise: Promise<string | null>; startedAt: number }>();
+  private static listings = new Map<
+    string,
+    { promise: Promise<string | null>; startedAt: number }
+  >();
 
   static invalidateLatest(runtimeVersion: string): void {
     this.invalidations++;
@@ -54,7 +57,11 @@ export class UpdateHelper {
     this.listings.clear();
   }
 
-  private static rememberLatest(runtimeVersion: string, path: string | null, listedAt: number): void {
+  private static rememberLatest(
+    runtimeVersion: string,
+    path: string | null,
+    listedAt: number
+  ): void {
     // Deleting first moves an updated runtime to the newest position.
     if (!this.latestCache.delete(runtimeVersion) && this.latestCache.size >= LATEST_MAX_ENTRIES) {
       this.latestCache.delete(this.latestCache.keys().next().value!);
