@@ -1,6 +1,8 @@
 import formidable from 'formidable';
 import { createMocks } from 'node-mocks-http';
 import fs from 'fs';
+import os from 'os';
+import path from 'path';
 import AdmZip from 'adm-zip';
 
 import { DatabaseFactory } from '../apiUtils/database/DatabaseFactory';
@@ -215,7 +217,8 @@ describe('Upload API', () => {
     uploadKey: string,
     commitMessage = 'm',
     runtimeVersion = '1.0.0',
-    fileExists = jest.fn().mockResolvedValue(false)
+    fileExists = jest.fn().mockResolvedValue(false),
+    filepath = 'test.zip'
   ) => {
     (formidable as unknown as jest.Mock).mockReturnValue({
       parse: jest.fn().mockResolvedValue([
@@ -225,7 +228,7 @@ describe('Upload API', () => {
           commitHash: ['abc123'],
           commitMessage: [commitMessage],
         },
-        { file: [{ filepath: 'test.zip' }] },
+        { file: [{ filepath }] },
       ]),
     });
     jest.spyOn(fs, 'readFileSync').mockReturnValue(Buffer.from('test file content'));
@@ -308,6 +311,21 @@ describe('Upload API', () => {
     expect(result.storage.uploadFile).not.toHaveBeenCalled();
     expect(result.database.createRelease).not.toHaveBeenCalled();
     expect(invalidate).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a successful upload', () => String(process.env.UPLOAD_KEY), 200],
+    ['a wrong upload key', () => 'wrong', 400],
+  ])('should delete the parsed temp file after %s', async (_name, key, status) => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'upload-test-'));
+    const filepath = path.join(directory, 'release.zip');
+    fs.writeFileSync(filepath, 'zip');
+
+    const { res } = await uploadWith(key(), 'm', '1.0.0', undefined, filepath);
+
+    expect(res._getStatusCode()).toBe(status);
+    expect(fs.existsSync(filepath)).toBe(false);
+    fs.rmdirSync(directory);
   });
 
   it('should return 400 for missing required fields', async () => {

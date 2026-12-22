@@ -31,9 +31,11 @@ export default async function uploadHandler(req: NextApiRequest, res: NextApiRes
   }
 
   const form = formidable({});
+  let files: formidable.Files = {};
 
   try {
-    const [fields, files] = await form.parse(req);
+    let fields: formidable.Fields;
+    [fields, files] = await form.parse(req);
     const uploadKey = fields.uploadKey?.[0] || null;
     const file = files.file?.[0];
     const runtimeVersion = fields.runtimeVersion?.[0];
@@ -110,5 +112,12 @@ export default async function uploadHandler(req: NextApiRequest, res: NextApiRes
   } catch (error) {
     console.error('Upload error:', error);
     res.status(500).json({ error: 'Upload failed' });
+  } finally {
+    // formidable writes the files to disk before the key can be checked, and nothing else removes them.
+    await Promise.all(
+      Object.values(files)
+        .flat()
+        .map((file) => file && fs.promises.rm(file.filepath, { force: true }).catch(console.error))
+    );
   }
 }
