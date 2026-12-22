@@ -153,10 +153,11 @@ describe('Rollback API', () => {
 
   it('should invalidate the latest release cache once the zip is copied', async () => {
     (ZipHelper.getFileFromZip as jest.Mock).mockResolvedValue(Buffer.from('{}'));
-    (StorageFactory.getStorage as jest.Mock).mockReturnValue({
+    const mockStorage = {
       fileExists: jest.fn().mockResolvedValue(false),
       copyFile: jest.fn().mockResolvedValue(true),
-    });
+    };
+    (StorageFactory.getStorage as jest.Mock).mockReturnValue(mockStorage);
     (DatabaseFactory.getDatabase as jest.Mock).mockReturnValue({
       createRelease: jest.fn().mockRejectedValue(new Error('db down')),
     });
@@ -177,6 +178,9 @@ describe('Rollback API', () => {
     // The copy is already the latest in storage, even though the database insert failed.
     expect(res._getStatusCode()).toBe(500);
     expect(invalidate).toHaveBeenCalledWith('1.0.0');
+    expect(mockStorage.copyFile.mock.invocationCallOrder[0]).toBeLessThan(
+      invalidate.mock.invocationCallOrder[0]
+    );
   });
 
   it('should not release a rollback source whose metadata cannot be read', async () => {

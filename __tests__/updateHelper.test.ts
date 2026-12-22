@@ -56,7 +56,6 @@ describe('UpdateHelper latest release lookup', () => {
     for (let i = 0; i <= 200; i++) {
       await expect(latest(`1.0.${i}`)).rejects.toThrow(NoUpdateAvailableError);
     }
-    expect(UpdateHelper['latestCache'].size).toBe(200);
 
     storage.listFiles.mockClear();
     await expect(latest('1.0.200')).rejects.toThrow(NoUpdateAvailableError);

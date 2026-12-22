@@ -17,6 +17,9 @@ jest.mock('formidable');
 jest.mock('adm-zip');
 
 const BOTH_PLATFORMS = 'Update must contain both ios and android bundles';
+const METADATA = Buffer.from(
+  '{"version":"1.0.0","fileMetadata":{"ios":{"bundle":"ios.js"},"android":{"bundle":"android.js"}}}'
+);
 
 describe('Upload API', () => {
   beforeEach(() => {
@@ -56,10 +59,7 @@ describe('Upload API', () => {
     (AdmZip as unknown as jest.Mock).mockImplementation(() => mockZipFolder);
 
     // Mock ZipHelper
-    const mockMetadataContent = Buffer.from(
-      '{"version":"1.0.0","fileMetadata":{"ios":{"bundle":"ios.js"},"android":{"bundle":"android.js"}}}'
-    );
-    (ZipHelper.getFileFromZip as jest.Mock).mockResolvedValue(mockMetadataContent);
+    (ZipHelper.getFileFromZip as jest.Mock).mockResolvedValue(METADATA);
 
     // Mock storage and database
     const mockStorage = {
@@ -89,7 +89,7 @@ describe('Upload API', () => {
       commitHash: 'abc123',
       commitMessage: 'Test commit message',
       updateId: ReleaseHelper.updateId(
-        mockMetadataContent,
+        METADATA,
         ReleaseHelper.stampFromBundlePath(mockStorage.uploadFile.mock.calls[0][0])
       ),
     });
@@ -97,9 +97,6 @@ describe('Upload API', () => {
   });
 
   it('should give the same zip a new update id on every upload', async () => {
-    const metadata = Buffer.from(
-      '{"version":"1.0.0","fileMetadata":{"ios":{"bundle":"ios.js"},"android":{"bundle":"android.js"}}}'
-    );
     (formidable as unknown as jest.Mock).mockReturnValue({
       parse: jest.fn().mockResolvedValue([
         {
@@ -111,7 +108,7 @@ describe('Upload API', () => {
       ]),
     });
     jest.spyOn(fs, 'readFileSync').mockReturnValue(Buffer.from('test file content'));
-    (ZipHelper.getFileFromZip as jest.Mock).mockResolvedValue(metadata);
+    (ZipHelper.getFileFromZip as jest.Mock).mockResolvedValue(METADATA);
     const mockStorage = {
       fileExists: jest.fn().mockResolvedValue(false),
       uploadFile: jest.fn(async (path: string) => path),
@@ -133,8 +130,8 @@ describe('Upload API', () => {
     }
 
     const [first, second] = mockDatabase.createRelease.mock.calls.map(([release]) => release);
-    expect(first.updateId).toBe(ReleaseHelper.updateId(metadata, '20261222051033'));
-    expect(second.updateId).toBe(ReleaseHelper.updateId(metadata, '20261222051034'));
+    expect(first.updateId).toBe(ReleaseHelper.updateId(METADATA, '20261222051033'));
+    expect(second.updateId).toBe(ReleaseHelper.updateId(METADATA, '20261222051034'));
     expect(first.updateId).not.toBe(second.updateId);
   });
 
@@ -150,13 +147,12 @@ describe('Upload API', () => {
       ]),
     });
     jest.spyOn(fs, 'readFileSync').mockReturnValue(Buffer.from('test file content'));
-    (ZipHelper.getFileFromZip as jest.Mock).mockResolvedValue(
-      Buffer.from('{"fileMetadata":{"ios":{"bundle":"i.js"},"android":{"bundle":"a.js"}}}')
-    );
-    (StorageFactory.getStorage as jest.Mock).mockReturnValue({
+    (ZipHelper.getFileFromZip as jest.Mock).mockResolvedValue(METADATA);
+    const mockStorage = {
       fileExists: jest.fn().mockResolvedValue(false),
       uploadFile: jest.fn(async (path: string) => path),
-    });
+    };
+    (StorageFactory.getStorage as jest.Mock).mockReturnValue(mockStorage);
     (DatabaseFactory.getDatabase as jest.Mock).mockReturnValue({
       createRelease: jest.fn().mockRejectedValue(new Error('db down')),
     });
@@ -169,6 +165,9 @@ describe('Upload API', () => {
     // The zip is already the latest in storage, even though the database insert failed.
     expect(res._getStatusCode()).toBe(500);
     expect(invalidate).toHaveBeenCalledWith('1.0.0');
+    expect(mockStorage.uploadFile.mock.invocationCallOrder[0]).toBeLessThan(
+      invalidate.mock.invocationCallOrder[0]
+    );
   });
 
   it.each([
@@ -230,9 +229,7 @@ describe('Upload API', () => {
       ]),
     });
     jest.spyOn(fs, 'readFileSync').mockReturnValue(Buffer.from('test file content'));
-    (ZipHelper.getFileFromZip as jest.Mock).mockResolvedValue(
-      Buffer.from('{"fileMetadata":{"ios":{"bundle":"i.js"},"android":{"bundle":"a.js"}}}')
-    );
+    (ZipHelper.getFileFromZip as jest.Mock).mockResolvedValue(METADATA);
     const storage = { fileExists, uploadFile: jest.fn(async (path: string) => path) };
     const database = { createRelease: jest.fn().mockResolvedValue(true) };
     (StorageFactory.getStorage as jest.Mock).mockReturnValue(storage);
