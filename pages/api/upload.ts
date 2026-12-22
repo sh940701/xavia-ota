@@ -8,7 +8,7 @@ import { StorageFactory } from '../../apiUtils/storage/StorageFactory';
 
 import AdmZip from 'adm-zip';
 import { ZipHelper } from '../../apiUtils/helpers/ZipHelper';
-import { HashHelper } from '../../apiUtils/helpers/HashHelper';
+import { ReleaseHelper } from '../../apiUtils/helpers/ReleaseHelper';
 
 export const config = {
   api: {
@@ -51,8 +51,7 @@ export default async function uploadHandler(req: NextApiRequest, res: NextApiRes
     const zipFolder = new AdmZip(file.filepath);
     const metadataJsonFile = await ZipHelper.getFileFromZip(zipFolder, 'metadata.json');
 
-    const updateHash = HashHelper.createHash(metadataJsonFile, 'sha256', 'hex');
-    const updateId = HashHelper.convertSHA256HashToUUID(updateHash);
+    const updateId = ReleaseHelper.updateId(metadataJsonFile, timestamp);
 
     const path = await storage.uploadFile(`${updatePath}/${timestamp}.zip`, zipContent);
 

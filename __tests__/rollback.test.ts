@@ -2,11 +2,14 @@ import { createMocks } from 'node-mocks-http';
 
 import { DatabaseFactory } from '../apiUtils/database/DatabaseFactory';
 import { createSessionToken, SESSION_COOKIE_NAME } from '../apiUtils/helpers/AuthHelper';
+import { ReleaseHelper } from '../apiUtils/helpers/ReleaseHelper';
+import { ZipHelper } from '../apiUtils/helpers/ZipHelper';
 import { StorageFactory } from '../apiUtils/storage/StorageFactory';
 import rollbackHandler from '../pages/api/rollback';
 
 jest.mock('../apiUtils/database/DatabaseFactory');
 jest.mock('../apiUtils/storage/StorageFactory');
+jest.mock('../apiUtils/helpers/ZipHelper');
 
 describe('Rollback API', () => {
   const originalEnv = process.env;
@@ -64,6 +67,7 @@ describe('Rollback API', () => {
 
     (StorageFactory.getStorage as jest.Mock).mockReturnValue(mockStorage);
     (DatabaseFactory.getDatabase as jest.Mock).mockReturnValue(mockDatabase);
+    (ZipHelper.getFileFromZip as jest.Mock).mockResolvedValue(Buffer.from('{}'));
 
     Date.now = jest.fn(() => new Date('2020-05-13T12:33:37.000Z').getTime());
 
@@ -82,5 +86,38 @@ describe('Rollback API', () => {
     expect(res._getData()).toMatchSnapshot();
     expect(mockStorage.copyFile).toHaveBeenCalled();
     expect(mockDatabase.createRelease).toHaveBeenCalled();
+  });
+
+  it('should give the rolled back release its own update id', async () => {
+    const metadata = Buffer.from('{"version":"1.0.0"}');
+    (ZipHelper.getFileFromZip as jest.Mock).mockResolvedValue(metadata);
+    const mockStorage = { copyFile: jest.fn().mockResolvedValue(true) };
+    const mockDatabase = { createRelease: jest.fn().mockResolvedValue(true) };
+    (StorageFactory.getStorage as jest.Mock).mockReturnValue(mockStorage);
+    (DatabaseFactory.getDatabase as jest.Mock).mockReturnValue(mockDatabase);
+
+    jest.useFakeTimers();
+    try {
+      jest.setSystemTime(new Date('2026-12-22T05:10:33Z'));
+      const { req, res } = createMocks({
+        method: 'POST',
+        headers: { cookie: buildAuthCookie() },
+        body: {
+          path: 'updates/1.0.0/20261201000000.zip',
+          runtimeVersion: '1.0.0',
+          commitHash: 'abc123',
+        },
+      });
+      await rollbackHandler(req, res);
+      expect(res._getStatusCode()).toBe(200);
+    } finally {
+      jest.useRealTimers();
+    }
+
+    expect(ZipHelper.getZipFromStorage).toHaveBeenCalledWith('updates/1.0.0/20261201000000');
+    const [[release]] = mockDatabase.createRelease.mock.calls;
+    expect(release.path).toBe('updates/1.0.0/20261222051033.zip');
+    expect(release.updateId).toBe(ReleaseHelper.updateId(metadata, '20261222051033'));
+    expect(release.updateId).not.toBe(ReleaseHelper.updateId(metadata, '20261201000000'));
   });
 });

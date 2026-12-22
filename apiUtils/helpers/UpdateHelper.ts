@@ -1,6 +1,7 @@
 import mime from 'mime';
 
 import { HashHelper } from './HashHelper';
+import { ReleaseHelper } from './ReleaseHelper';
 import { ZipHelper } from './ZipHelper';
 import { StorageFactory } from '../storage/StorageFactory';
 
@@ -77,10 +78,12 @@ export class UpdateHelper {
       const metadataBuffer = await ZipHelper.getFileFromZip(zip, 'metadata.json');
       const metadataJson = JSON.parse(metadataBuffer.toString('utf-8'));
 
+      const stamp = ReleaseHelper.stampFromBundlePath(updateBundlePath);
+
       return {
         metadataJson,
-        createdAt: new Date().toISOString(),
-        id: HashHelper.createHash(metadataBuffer, 'sha256', 'hex'),
+        createdAt: ReleaseHelper.createdAtFromStamp(stamp),
+        id: ReleaseHelper.updateHash(metadataBuffer, stamp),
       };
     } catch (error) {
       throw new Error(`No metadata found with runtime version: ${runtimeVersion}. Error: ${error}`);

@@ -3,6 +3,8 @@ import { NextApiRequest, NextApiResponse } from 'next';
 
 import { DatabaseFactory } from '../../apiUtils/database/DatabaseFactory';
 import { requireAdminApiAuth } from '../../apiUtils/helpers/AuthHelper';
+import { ReleaseHelper } from '../../apiUtils/helpers/ReleaseHelper';
+import { ZipHelper } from '../../apiUtils/helpers/ZipHelper';
 import { StorageFactory } from '../../apiUtils/storage/StorageFactory';
 
 export default async function rollbackHandler(req: NextApiRequest, res: NextApiResponse) {
@@ -38,6 +40,11 @@ export default async function rollbackHandler(req: NextApiRequest, res: NextApiR
     const timestamp = moment().utc().format('YYYYMMDDHHmmss');
     const newPath = `updates/${runtimeVersion}/${timestamp}.zip`;
 
+    // Read the source before copying, so a bad source never becomes the latest release.
+    const zip = await ZipHelper.getZipFromStorage(path.replace(/\.zip$/, ''));
+    const metadataJsonFile = await ZipHelper.getFileFromZip(zip, 'metadata.json');
+    const updateId = ReleaseHelper.updateId(metadataJsonFile, timestamp);
+
     await storage.copyFile(path, newPath);
 
     await DatabaseFactory.getDatabase().createRelease({
@@ -46,6 +53,7 @@ export default async function rollbackHandler(req: NextApiRequest, res: NextApiR
       timestamp: moment().utc().toString(),
       commitHash,
       commitMessage,
+      updateId,
     });
 
     res.status(200).json({ success: true, newPath });

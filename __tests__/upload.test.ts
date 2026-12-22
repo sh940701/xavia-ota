@@ -6,13 +6,12 @@ import AdmZip from 'adm-zip';
 import { DatabaseFactory } from '../apiUtils/database/DatabaseFactory';
 import { StorageFactory } from '../apiUtils/storage/StorageFactory';
 import { ZipHelper } from '../apiUtils/helpers/ZipHelper';
-import { HashHelper } from '../apiUtils/helpers/HashHelper';
+import { ReleaseHelper } from '../apiUtils/helpers/ReleaseHelper';
 import uploadHandler from '../pages/api/upload';
 
 jest.mock('../apiUtils/database/DatabaseFactory');
 jest.mock('../apiUtils/storage/StorageFactory');
 jest.mock('../apiUtils/helpers/ZipHelper');
-jest.mock('../apiUtils/helpers/HashHelper');
 jest.mock('formidable');
 jest.mock('adm-zip');
 
@@ -57,12 +56,6 @@ describe('Upload API', () => {
     const mockMetadataContent = Buffer.from('{"version":"1.0.0"}');
     (ZipHelper.getFileFromZip as jest.Mock).mockResolvedValue(mockMetadataContent);
 
-    // Mock HashHelper
-    const mockHash = 'abcdef1234567890abcdef1234567890';
-    const mockUpdateId = 'abcdef12-3456-7890-abcd-ef1234567890';
-    (HashHelper.createHash as jest.Mock).mockReturnValue(mockHash);
-    (HashHelper.convertSHA256HashToUUID as jest.Mock).mockReturnValue(mockUpdateId);
-
     // Mock storage and database
     const mockStorage = {
       uploadFile: jest.fn().mockResolvedValue('updates/1.0.0/timestamp.zip'),
@@ -89,11 +82,49 @@ describe('Upload API', () => {
       timestamp: expect.any(String),
       commitHash: 'abc123',
       commitMessage: 'Test commit message',
-      updateId: mockUpdateId,
+      updateId: ReleaseHelper.updateId(
+        mockMetadataContent,
+        ReleaseHelper.stampFromBundlePath(mockStorage.uploadFile.mock.calls[0][0])
+      ),
     });
     expect(ZipHelper.getFileFromZip).toHaveBeenCalledWith(mockZipFolder, 'metadata.json');
-    expect(HashHelper.createHash).toHaveBeenCalledWith(mockMetadataContent, 'sha256', 'hex');
-    expect(HashHelper.convertSHA256HashToUUID).toHaveBeenCalledWith(mockHash);
+  });
+
+  it('should give the same zip a new update id on every upload', async () => {
+    const metadata = Buffer.from('{"version":"1.0.0"}');
+    (formidable as unknown as jest.Mock).mockReturnValue({
+      parse: jest.fn().mockResolvedValue([
+        {
+          uploadKey: [process.env.UPLOAD_KEY],
+          runtimeVersion: ['1.0.0'],
+          commitHash: ['abc123'],
+        },
+        { file: [{ filepath: 'test.zip' }] },
+      ]),
+    });
+    jest.spyOn(fs, 'readFileSync').mockReturnValue(Buffer.from('test file content'));
+    (ZipHelper.getFileFromZip as jest.Mock).mockResolvedValue(metadata);
+    const mockStorage = { uploadFile: jest.fn(async (path: string) => path) };
+    const mockDatabase = { createRelease: jest.fn().mockResolvedValue(true) };
+    (StorageFactory.getStorage as jest.Mock).mockReturnValue(mockStorage);
+    (DatabaseFactory.getDatabase as jest.Mock).mockReturnValue(mockDatabase);
+
+    jest.useFakeTimers();
+    try {
+      for (const now of ['2026-12-22T05:10:33Z', '2026-12-22T05:10:34Z']) {
+        jest.setSystemTime(new Date(now));
+        const { req, res } = createMocks({ method: 'POST' });
+        await uploadHandler(req, res);
+        expect(res._getStatusCode()).toBe(200);
+      }
+    } finally {
+      jest.useRealTimers();
+    }
+
+    const [first, second] = mockDatabase.createRelease.mock.calls.map(([release]) => release);
+    expect(first.updateId).toBe(ReleaseHelper.updateId(metadata, '20261222051033'));
+    expect(second.updateId).toBe(ReleaseHelper.updateId(metadata, '20261222051034'));
+    expect(first.updateId).not.toBe(second.updateId);
   });
 
   it('should return 400 for missing required fields', async () => {
