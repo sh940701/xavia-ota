@@ -110,6 +110,9 @@ export async function composeRelease(
     }
     await dataOf(copy);
   }
+  if (!(await dataOf(entryOf(written, 'metadata.json'))).equals(metadataJson)) {
+    throw new Error('The composed release does not hold the metadata.json it was given');
+  }
   return { zip, metadataJson };
 }
 
@@ -164,12 +167,17 @@ export async function rollBackPlatform(
     if (after[after.length - 1] !== liveStamp || timestamp <= liveStamp) {
       throw new RollbackRefused('Another release went live meanwhile');
     }
+    const upload = storage.uploadFile(`${directory}/${timestamp}.zip`, zip);
+    // Also when it ends after the deadline: the release is live from then on.
+    upload.then(
+      () => UpdateHelper.invalidateLatest(runtimeVersion),
+      () => undefined
+    );
     const newPath = await withDeadline(
-      storage.uploadFile(`${directory}/${timestamp}.zip`, zip),
+      upload,
       UPLOAD_DEADLINE_MS,
       `upload of ${directory}/${timestamp}.zip`
     );
-    UpdateHelper.invalidateLatest(runtimeVersion);
 
     await database.createRelease({
       path: newPath,

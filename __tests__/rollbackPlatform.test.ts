@@ -11,6 +11,37 @@ import rollbackPlatformHandler from '../pages/api/rollback-platform';
 
 jest.mock('../apiUtils/database/DatabaseFactory');
 jest.mock('../apiUtils/storage/StorageFactory');
+// The real ones, with a way in for a test: to damage the zip that was composed, and to shorten
+// the upload deadline.
+const mockHooks: { damage: ((zip: Buffer) => void) | null; uploadDeadlineMs: number | null } = {
+  damage: null,
+  uploadDeadlineMs: null,
+};
+jest.mock('adm-zip', () => {
+  const Real = jest.requireActual('adm-zip');
+  return function (...args: unknown[]) {
+    const zip = new Real(...args);
+    const toBufferPromise = zip.toBufferPromise;
+    zip.toBufferPromise = async () => {
+      const buffer = await toBufferPromise.call(zip);
+      mockHooks.damage?.(buffer);
+      return buffer;
+    };
+    return zip;
+  };
+});
+jest.mock('../apiUtils/helpers/withDeadline', () => {
+  const actual = jest.requireActual('../apiUtils/helpers/withDeadline');
+  return {
+    ...actual,
+    withDeadline: (promise: Promise<unknown>, ms: number, label: string) =>
+      actual.withDeadline(
+        promise,
+        label.startsWith('upload of') ? mockHooks.uploadDeadlineMs ?? ms : ms,
+        label
+      ),
+  };
+});
 
 const bundleOf = (platform: string, name: string) =>
   `_expo/static/js/${platform}/index-${name}.hbc`;
@@ -82,6 +113,8 @@ describe('Platform rollback API', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    mockHooks.damage = null;
+    mockHooks.uploadDeadlineMs = null;
     ZipHelper.resetCacheForTest();
     for (const path of Object.keys(files)) delete files[path];
     for (const path of Object.keys(rows)) delete rows[path];
@@ -233,6 +266,44 @@ describe('Platform rollback API', () => {
 
     ZipHelper.resetCacheForTest();
     files[path] = sound;
+    expect((await rollBack('ios')).status).toBe(200);
+  });
+
+  it('fails on a stored file that does not match its checksum', async () => {
+    // Stored, not deflated, so nothing but the checksum can tell.
+    const zip = new AdmZip(files[`updates/2.8.3/${OLD}.zip`]);
+    zip.deleteFile('assets/ios-old');
+    zip.addFile('assets/ios-old', Buffer.from('ios asset of old'));
+    zip.getEntry('assets/ios-old')!.header.method = 0;
+    const damaged = zip.toBuffer();
+    const entry = new AdmZip(damaged).getEntry('assets/ios-old')!;
+    entry.getData();
+    const start = (entry.header as unknown as { realDataOffset: number }).realDataOffset;
+    damaged[start] ^= 0xff;
+    files[`updates/2.8.3/${OLD}.zip`] = damaged;
+
+    expect((await rollBack('ios')).status).toBe(500);
+    expect(written()).toHaveLength(0);
+  });
+
+  it('writes nothing when the composed zip does not read back', async () => {
+    mockHooks.damage = (zip) => {
+      const entry = new AdmZip(zip).getEntry(bundleOf('android', 'and2'))!;
+      entry.getData();
+      const start = (entry.header as unknown as { realDataOffset: number }).realDataOffset;
+      zip.fill(0xff, start, start + entry.header.compressedSize);
+    };
+
+    expect((await rollBack('ios')).status).toBe(500);
+    expect(written()).toHaveLength(0);
+  });
+
+  it('gives up on an upload that never ends, and can run again', async () => {
+    mockHooks.uploadDeadlineMs = 20;
+    storage.uploadFile.mockImplementationOnce(() => new Promise(() => undefined));
+
+    expect((await rollBack('ios')).status).toBe(500);
+    expect(database.createRelease).not.toHaveBeenCalled();
     expect((await rollBack('ios')).status).toBe(200);
   });
 
