@@ -270,7 +270,8 @@ describe('Platform rollback API', () => {
   });
 
   it('fails on a stored file that does not match its checksum', async () => {
-    // Stored, not deflated, so nothing but the checksum can tell.
+    // Stored, not deflated, so it inflates without an error: only a checksum can tell, the
+    // entry's own or the read-back against the source.
     const zip = new AdmZip(files[`updates/2.8.3/${OLD}.zip`]);
     zip.deleteFile('assets/ios-old');
     zip.addFile('assets/ios-old', Buffer.from('ios asset of old'));

@@ -35,6 +35,22 @@ export function platformRollbackMessage(
   return `[${platform} only, ${other} <- ${liveStamp}] rollback to ${sourceStamp}: ${message}`;
 }
 
+/**
+ * Where one platform's bundle in a release came from.
+ * - `carried`: kept from the release that was live (`onePlatform.carriedFrom`).
+ * - `copied`: taken from the release rolled back to (`rollbackOf`).
+ * - `built`: new in this release.
+ * A whole rollback of a one-platform release moves both platforms, so neither is `carried`.
+ */
+export function platformOrigin(
+  info: ReleaseInfo,
+  platform: PlatformName
+): 'carried' | 'copied' | 'built' {
+  const onePlatformRelease = !info.rollbackOf || info.platformRollback;
+  if (onePlatformRelease && info.onePlatform?.carried === platform) return 'carried';
+  return info.rollbackOf ? 'copied' : 'built';
+}
+
 export function parseReleaseMessage(raw: string | null | undefined): ReleaseInfo {
   let message = raw ?? '';
   let rollbackOf: string | null = null;

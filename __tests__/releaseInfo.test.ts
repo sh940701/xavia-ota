@@ -4,6 +4,7 @@ import {
   hostName,
   isDevHost,
   parseReleaseMessage,
+  platformOrigin,
   stampOfPath,
 } from '../apiUtils/helpers/releaseInfo';
 
@@ -87,6 +88,35 @@ describe('parseReleaseMessage', () => {
     const raw = '[ios only, ios <- 20261222182224] a';
     expect(parseReleaseMessage(raw).onePlatform).toBeNull();
     expect(parseReleaseMessage(raw).message).toBe(raw);
+  });
+});
+
+describe('platformOrigin', () => {
+  const origins = (raw: string) => {
+    const info = parseReleaseMessage(raw);
+    return [platformOrigin(info, 'ios'), platformOrigin(info, 'android')];
+  };
+
+  it('tells a new bundle, a kept one and a copy apart', () => {
+    expect(origins('fix: login')).toEqual(['built', 'built']);
+    expect(origins('[ios only, android <- 20261222182840] a')).toEqual(['built', 'carried']);
+    expect(origins('rollback to 20261222182224: a')).toEqual(['copied', 'copied']);
+    expect(origins('[ios only, android <- 20261222182840] rollback to 20261222182224: a')).toEqual([
+      'copied',
+      'carried',
+    ]);
+  });
+
+  it('calls both platforms copies when a one-platform release is rolled back to whole', () => {
+    expect(origins('rollback to 20261223000000: [ios only, android <- 20261222182840] a')).toEqual([
+      'copied',
+      'copied',
+    ]);
+    expect(
+      origins(
+        'rollback to 20261223000000: [ios only, android <- 20261222182840] rollback to 20261222182224: a'
+      )
+    ).toEqual(['copied', 'copied']);
   });
 });
 
