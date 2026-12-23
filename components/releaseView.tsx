@@ -51,13 +51,13 @@ const platformIcon = {
   ios: <FaApple size="0.8rem" color="#374151" aria-hidden />,
   android: <FaAndroid size="0.8rem" color="#16A34A" aria-hidden />,
 };
-const platformLabel = { ios: 'iOS', android: 'Android' };
+export const platformName = { ios: 'iOS', android: 'Android' };
 
 export function PlatformLabel({ platform }: { platform: PlatformName }) {
   return (
     <HStack spacing={1}>
       {platformIcon[platform]}
-      <Text as="span">{platformLabel[platform]}</Text>
+      <Text as="span">{platformName[platform]}</Text>
     </HStack>
   );
 }

@@ -7,41 +7,67 @@ export type PlatformName = 'ios' | 'android';
 export interface ReleaseInfo {
   /** The message without the prefixes below. Empty when the publisher gave none. */
   message: string;
-  /** Stamp of the release this one copies, when the rollback route made it. */
+  /** Stamp of the release this one copies, when a rollback route made it. */
   rollbackOf: string | null;
-  /** Set when the publish script built one platform and carried the other's live bundle. */
+  /** Set when one platform is new in this release and the other kept the bundle that was live. */
   onePlatform: { built: PlatformName; carried: PlatformName; carriedFrom: string } | null;
+  /** True when only `onePlatform.built` was rolled back, to `rollbackOf`. */
+  platformRollback: boolean;
 }
 
 // Written by pages/api/rollback.ts.
 const ROLLBACK_PREFIX = /^rollback to (\d{14}): /;
-// Written by the app's publish script for `--platform <P>`.
+// Written by the app's publish script for `--platform <P>`, and by pages/api/rollback-platform.ts
+// in front of a rollback prefix.
 const ONE_PLATFORM_PREFIX = /^\[(ios|android) only, (ios|android) <- (\d{14})\] /;
 // What upload and rollback store when no message was sent.
 const NO_MESSAGE = 'No message provided';
 
+/** `[<P> only, <O> <- <live>] rollback to <source>: ` in front of the source's own message. */
+export function platformRollbackMessage(
+  platform: PlatformName,
+  liveStamp: string,
+  sourceStamp: string,
+  sourceMessage: string | null | undefined
+): string {
+  const other = platform === 'ios' ? 'android' : 'ios';
+  const message = parseReleaseMessage(sourceMessage).message || NO_MESSAGE;
+  return `[${platform} only, ${other} <- ${liveStamp}] rollback to ${sourceStamp}: ${message}`;
+}
+
 export function parseReleaseMessage(raw: string | null | undefined): ReleaseInfo {
   let message = raw ?? '';
   let rollbackOf: string | null = null;
-
-  // A rollback of a rollback nests the prefix. The outermost names the release that was copied.
-  for (let match = ROLLBACK_PREFIX.exec(message); match; match = ROLLBACK_PREFIX.exec(message)) {
-    rollbackOf ??= match[1];
-    message = message.slice(match[0].length);
-  }
-
   let onePlatform: ReleaseInfo['onePlatform'] = null;
-  const match = ONE_PLATFORM_PREFIX.exec(message);
-  if (match && match[1] !== match[2]) {
-    onePlatform = {
-      built: match[1] as PlatformName,
-      carried: match[2] as PlatformName,
-      carriedFrom: match[3],
-    };
-    message = message.slice(match[0].length);
+  const order: ('rollback' | 'onePlatform')[] = [];
+
+  // Prefixes nest: a rollback of a rollback, a rollback of a one-platform release. The outermost
+  // of each kind describes this release.
+  for (;;) {
+    const rollback = ROLLBACK_PREFIX.exec(message);
+    const platform = rollback ? null : ONE_PLATFORM_PREFIX.exec(message);
+    if (rollback) {
+      rollbackOf ??= rollback[1];
+      order.push('rollback');
+    } else if (platform && platform[1] !== platform[2]) {
+      onePlatform ??= {
+        built: platform[1] as PlatformName,
+        carried: platform[2] as PlatformName,
+        carriedFrom: platform[3],
+      };
+      order.push('onePlatform');
+    } else {
+      break;
+    }
+    message = message.slice((rollback ?? platform)![0].length);
   }
 
-  return { message: message === NO_MESSAGE ? '' : message, rollbackOf, onePlatform };
+  return {
+    message: message === NO_MESSAGE ? '' : message,
+    rollbackOf,
+    onePlatform,
+    platformRollback: order[0] === 'onePlatform' && order[1] === 'rollback',
+  };
 }
 
 /** The release's name: the zip file name, YYYYMMDDHHmmss in UTC. Null for any other file. */

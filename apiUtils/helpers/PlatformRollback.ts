@@ -1,0 +1,163 @@
+import AdmZip from 'adm-zip';
+import moment from 'moment';
+
+import { DatabaseFactory } from '../database/DatabaseFactory';
+import { StorageFactory } from '../storage/StorageFactory';
+import { PlatformName, platformRollbackMessage } from './releaseInfo';
+import { ReleaseHelper } from './ReleaseHelper';
+import { UpdateHelper } from './UpdateHelper';
+import { ZipHelper } from './ZipHelper';
+
+/** The rollback was not done, and nothing was written. */
+export class RollbackRefused extends Error {}
+
+interface PlatformFiles {
+  bundle: string;
+  assets: { path: string }[];
+}
+
+const isPlatformFiles = (value: unknown): value is PlatformFiles => {
+  const files = value as PlatformFiles | undefined;
+  return (
+    typeof files?.bundle === 'string' &&
+    files.bundle !== '' &&
+    Array.isArray(files.assets) &&
+    files.assets.every((asset) => typeof asset?.path === 'string')
+  );
+};
+
+const entryOf = (zip: AdmZip, name: string): AdmZip.IZipEntry => {
+  const entry = zip.getEntry(name);
+  if (!entry) throw new Error(`The release has no ${name}`);
+  return entry;
+};
+
+// Not getData(): that inflates on the thread that answers devices.
+const dataOf = (entry: AdmZip.IZipEntry): Promise<Buffer> =>
+  new Promise((resolve, reject) =>
+    entry.getDataAsync((data, error) => (error ? reject(new Error(error)) : resolve(data)))
+  );
+
+/**
+ * A release zip with `platform` as `source` has it and the other platform as `live` has it:
+ * what the app's publish script builds for `--platform`, from two stored releases. It holds
+ * only the files the two platforms point at, and the configuration of `source`, the side that
+ * changes, as the publish script takes the configuration of the platform it builds.
+ */
+export async function composeRelease(
+  source: AdmZip,
+  live: AdmZip,
+  platform: PlatformName
+): Promise<{ zip: Buffer; metadataJson: Buffer }> {
+  const other = platform === 'ios' ? 'android' : 'ios';
+  const sourceMetadata = JSON.parse((await dataOf(entryOf(source, 'metadata.json'))).toString());
+  const liveMetadata = JSON.parse((await dataOf(entryOf(live, 'metadata.json'))).toString());
+  const rolledBack = sourceMetadata.fileMetadata?.[platform];
+  const kept = liveMetadata.fileMetadata?.[other];
+  if (!isPlatformFiles(rolledBack) || !isPlatformFiles(kept)) {
+    throw new Error('metadata.json does not describe both platforms');
+  }
+  if (rolledBack.bundle === liveMetadata.fileMetadata?.[platform]?.bundle) {
+    throw new RollbackRefused(`${platform} already serves that bundle`);
+  }
+
+  const metadataJson = Buffer.from(
+    JSON.stringify({ ...sourceMetadata, fileMetadata: { [platform]: rolledBack, [other]: kept } })
+  );
+  const composed = new AdmZip();
+  composed.addFile('metadata.json', metadataJson);
+  // Asset files are named by their content, so a path both platforms use is the same file.
+  const copied = new Map<string, AdmZip.IZipEntry>();
+  const copy = async (from: AdmZip, name: string) => {
+    if (copied.has(name)) return;
+    const entry = entryOf(from, name);
+    copied.set(name, entry);
+    composed.addFile(name, await dataOf(entry));
+  };
+  await copy(source, 'expoconfig.json');
+  for (const [from, files] of [
+    [source, rolledBack],
+    [live, kept],
+  ] as const) {
+    for (const name of [files.bundle, ...files.assets.map((asset) => asset.path)]) {
+      await copy(from, name);
+    }
+  }
+  // The promise form deflates off the thread that answers devices.
+  const zip = await composed.toBufferPromise();
+
+  // A file that is missing or damaged here would be a release no device can finish downloading.
+  const written = new AdmZip(zip);
+  for (const [name, entry] of Array.from(copied)) {
+    if (written.getEntry(name)?.header.crc !== entry.header.crc) {
+      throw new Error(`The composed release does not hold ${name} as its source does`);
+    }
+  }
+  return { zip, metadataJson };
+}
+
+// Composing holds two releases and the new one in memory, next to what devices are served from.
+let composing = false;
+
+/**
+ * Publishes a release that takes `platform` back to release `stamp` and leaves the other
+ * platform on the bundle that is live.
+ */
+export async function rollBackPlatform(
+  runtimeVersion: string,
+  stamp: string,
+  platform: PlatformName
+): Promise<string> {
+  if (composing) throw new RollbackRefused('Another rollback is being composed');
+  composing = true;
+  try {
+    const storage = StorageFactory.getStorage();
+    const directory = `updates/${runtimeVersion}`;
+    const stamps = async () =>
+      (await storage.listFiles(directory))
+        .map((file) => file.name.replace(/\.zip$/, ''))
+        .filter((name) => ReleaseHelper.isStamp(name))
+        .sort();
+
+    const before = await stamps();
+    const liveStamp = before[before.length - 1];
+    if (!before.includes(stamp) || stamp === liveStamp) {
+      throw new RollbackRefused(`${stamp} is not an earlier release of ${runtimeVersion}`);
+    }
+    const database = DatabaseFactory.getDatabase();
+    const source = await database.getReleaseByPath(`${directory}/${stamp}.zip`);
+    if (!source) throw new RollbackRefused(`${stamp} has no record`);
+
+    const { zip, metadataJson } = await composeRelease(
+      await ZipHelper.getZipFromStorage(`${directory}/${stamp}`),
+      await ZipHelper.getZipFromStorage(`${directory}/${liveStamp}`),
+      platform
+    );
+
+    // What was composed carries the other platform as it was live when composing began.
+    const timestamp = moment().utc().format('YYYYMMDDHHmmss');
+    const after = await stamps();
+    if (after[after.length - 1] !== liveStamp || timestamp <= liveStamp) {
+      throw new RollbackRefused('Another release went live meanwhile');
+    }
+    const newPath = await storage.uploadFile(`${directory}/${timestamp}.zip`, zip);
+    UpdateHelper.invalidateLatest(runtimeVersion);
+
+    await database.createRelease({
+      path: newPath,
+      runtimeVersion,
+      timestamp: moment().utc().toString(),
+      commitHash: source.commitHash,
+      commitMessage: platformRollbackMessage(
+        platform,
+        liveStamp,
+        stamp,
+        source.commitMessage
+      ).slice(0, 255),
+      updateId: ReleaseHelper.updateId(metadataJson, timestamp),
+    });
+    return newPath;
+  } finally {
+    composing = false;
+  }
+}

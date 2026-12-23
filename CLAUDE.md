@@ -31,6 +31,7 @@ Development requires Docker running (for the PostgreSQL container). The `npm run
 | `releases` | Lists all releases with metadata |
 | `release-detail` | What one release zip holds per platform (bundle file, sizes, asset count) and whether each bundle differs from the release before. Reads the zip outside `ZipHelper`'s cache and keeps only the summary |
 | `rollback` | Creates rollback by copying a previous release with new timestamp |
+| `rollback-platform` | Rolls one platform back: publishes a new zip with that platform's files from an earlier release and the other platform's files from the live one |
 | `login` | Password auth against ADMIN_PASSWORD env var |
 | `logout` | Clears the admin session cookie |
 | `tracking/all` | Aggregated download metrics |
@@ -58,11 +59,11 @@ Development requires Docker running (for the PostgreSQL container). The `npm run
 
 **Language**: Korean by default, English when the `xavia_lang=en` cookie is set (the sidebar switch sets it and reloads). All UI text is in `components/i18n.tsx`, one flat dictionary per language; a test keeps the two key sets and their placeholders equal. Every page's `getServerSideProps` returns `pageInfoProps(context)` (language, host), which `_app.tsx` puts in `PageContext`; read it with `usePage()`. API error strings stay English and are mapped to dictionary keys in the UI.
 
-**What a row says about platforms** comes from the stored commit message, not from the zip (`apiUtils/helpers/releaseInfo.ts`, browser-safe): the rollback route writes `rollback to <stamp>: `, and the app's publish script writes `[<P> only, <O> <- <stamp>] ` for a one-platform publish. Keep those two formats and the parser in step.
+**What a row says about platforms** comes from the stored commit message, not from the zip (`apiUtils/helpers/releaseInfo.ts`, browser-safe): the rollback route writes `rollback to <stamp>: `, and the app's publish script writes `[<P> only, <O> <- <stamp>] ` for a one-platform publish. The platform rollback route writes the second in front of the first (`[<P> only, <O> <- <live>] rollback to <source>: `); a one-platform prefix outside a rollback prefix is how the parser tells it from a whole rollback of a one-platform release. Keep these formats and the parser in step.
 
 **Sidebar badge**: "development server" when the HOST name has a `dev` label (`ota-dev.…`, `dev.…`) or is localhost, otherwise "production server".
 
-Auth is a server-side HMAC-signed session cookie (`xavia_admin_session`, `apiUtils/helpers/AuthHelper.ts`): `/api/login` sets it, `/api/logout` clears it, admin APIs (`releases`, `rollback`, `tracking/*`) call `requireAdminApiAuth`, and the `dashboard`/`releases` pages use `requireAdminPageAuth`. Signing secret: `ADMIN_SESSION_SECRET` (falls back to `ADMIN_PASSWORD`). `ProtectedRoute` is a pass-through.
+Auth is a server-side HMAC-signed session cookie (`xavia_admin_session`, `apiUtils/helpers/AuthHelper.ts`): `/api/login` sets it, `/api/logout` clears it, admin APIs (`releases`, `release-detail`, `rollback`, `rollback-platform`, `tracking/*`) call `requireAdminApiAuth`, and the `dashboard`/`releases` pages use `requireAdminPageAuth`. Signing secret: `ADMIN_SESSION_SECRET` (falls back to `ADMIN_PASSWORD`). `ProtectedRoute` is a pass-through.
 
 ### Database Schema
 
@@ -157,6 +158,10 @@ Deploying this version to an existing server (fitters-log included) changes the 
 
 - 400: missing field, wrong upload key, invalid `runtimeVersion`, not a zip, no readable `metadata.json`, no `ios` or no `android` bundle in `fileMetadata`, or no `expoconfig.json` or listed bundle file in the zip. Nothing is stored. An upload must contain both platforms.
 - 409: a release with the same second already exists; retry. This is check-then-write, so two requests in the same second can still both pass. `POST /api/rollback` answers 409 the same way.
+- `POST /api/rollback-platform` (`{runtimeVersion, release, platform}`, admin session) composes the zip in the server (`apiUtils/helpers/PlatformRollback.ts`) the way the app's publish script does for `--platform`: only the files the two platforms point at, `metadata.json` and `expoconfig.json` from the release rolled back to (the side that changes). It stores `[<P> only, <O> <- <live stamp>] rollback to <source stamp>: <source's own message>`.
+  - 409 means nothing was written: the release is the live one or unknown, has no database row, that platform already serves the same bundle, another release went live while it composed, or another compose is running (one at a time per process).
+  - It checks that every file of both platforms is in the new zip with the checksum of its source before it writes.
+  - The other platform gets a new update id for the bundle it already has. A binary of that platform built after that bundle was first published takes it (older JavaScript than its own).
 - A commit message longer than 255 characters is cut to 255, not rejected. `rollback` stores `rollback to <source stamp>: <message>`, cut to 255 including the prefix.
 - 500 after the zip was stored (for example the database insert failed) leaves the zip in storage. Devices are still offered the stored zip, because it is newer than the latest recorded release (another instance can lag by up to 10 s, or longer while its storage listing fails or hangs), but its downloads are not tracked. Upload again.
 

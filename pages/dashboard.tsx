@@ -29,7 +29,13 @@ import {
 } from '../apiUtils/helpers/releaseInfo';
 import Layout from '../components/Layout';
 import { formatDateAndTime, usePage } from '../components/i18n';
-import { PlatformCell, cardShadow, thStyle, useReleases } from '../components/releaseView';
+import {
+  PlatformCell,
+  cardShadow,
+  platformName,
+  thStyle,
+  useReleases,
+} from '../components/releaseView';
 
 interface StatCardProps {
   label: string;
@@ -174,7 +180,12 @@ export default function Dashboard({ server }: { server: ServerInfo }) {
                         </Text>
                         {info.rollbackOf && (
                           <Text fontSize="xs" color="purple.600" mt={1}>
-                            {t('status.rollbackOf', { stamp: info.rollbackOf })}
+                            {info.platformRollback && info.onePlatform
+                              ? t('status.platformRollbackOf', {
+                                  platform: platformName[info.onePlatform.built],
+                                  stamp: info.rollbackOf,
+                                })
+                              : t('status.rollbackOf', { stamp: info.rollbackOf })}
                           </Text>
                         )}
                       </Td>
