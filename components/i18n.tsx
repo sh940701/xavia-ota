@@ -46,7 +46,7 @@ export const messages = {
     'dashboard.howPlatform':
       '릴리스 하나에는 iOS와 Android 번들이 함께 들어 있습니다. 한 플랫폼만 발행하면 다른 쪽은 나가 있던 번들을 그대로 씁니다.',
     'dashboard.howRollback':
-      '릴리스 화면에서 이전 릴리스로 롤백할 수 있습니다. 롤백하면 iOS와 Android가 함께 돌아갑니다.',
+      '릴리스 화면에서 이전 릴리스로 롤백할 수 있습니다. iOS와 Android를 함께 되돌리거나 한 플랫폼만 되돌립니다.',
     'dashboard.howSent':
       '보낸 횟수는 서버가 기기에 그 릴리스를 받으라고 응답한 횟수입니다. 내려받기를 끝낸 횟수가 아니고, 한 기기가 여러 번 셀 수 있습니다.',
 
@@ -69,6 +69,7 @@ export const messages = {
     'status.live': '배포 중',
     'status.previous': '이전',
     'status.rollbackOf': '{stamp} 복사본',
+    'status.platformRollbackOf': '{platform}만 {stamp} 복사본',
     'platform.built': '새 번들',
     'platform.carried': '{stamp} 그대로',
     'platform.copied': '{stamp} 복사본',
@@ -80,6 +81,15 @@ export const messages = {
       '앱 버전 {version} 앱이 다음 실행부터 이 릴리스를 받습니다. iOS와 Android가 함께 바뀝니다.',
     'rollback.note':
       '고른 릴리스를 복사해 새 릴리스로 발행합니다. 기존 릴리스는 지워지지 않습니다.',
+    'rollback.target': '되돌릴 대상',
+    'rollback.both': 'iOS와 Android 모두',
+    'rollback.only': '{platform}만',
+    'rollback.bodyOnly':
+      '앱 버전 {version}의 {platform} 앱이 다음 실행부터 이 릴리스의 번들을 받습니다. {other} 앱은 지금 나가 있는 번들을 그대로 씁니다.',
+    'rollback.noteOnly':
+      '이 릴리스의 {platform} 번들과 지금 나가 있는 {other} 번들을 묶어 새 릴리스로 발행합니다. 기존 릴리스는 지워지지 않습니다. {other} 앱을 지금 나가 있는 번들이 처음 발행된 뒤에 다시 빌드해 배포했다면, 그 앱은 이 릴리스에 든 더 오래된 코드를 받습니다.',
+    'rollback.refused':
+      '롤백하지 않았습니다. 그 플랫폼이 이미 같은 번들을 쓰고 있거나, 방금 다른 릴리스가 발행됐거나, 다른 롤백이 진행 중입니다',
     'rollback.confirm': '롤백',
     'rollback.done': '롤백했습니다',
     'rollback.failed':
@@ -157,7 +167,7 @@ export const messages = {
     'dashboard.howPlatform':
       'One release holds both the iOS and the Android bundle. When you publish one platform, the other keeps the bundle that was already live.',
     'dashboard.howRollback':
-      'On the Releases page you can roll back to an earlier release. A rollback moves iOS and Android together.',
+      'On the Releases page you can roll back to an earlier release, for iOS and Android together or for one of them.',
     'dashboard.howSent':
       'Times sent counts how often the server told a device to take that release. It is not the number of finished downloads, and one device can count more than once.',
 
@@ -180,6 +190,7 @@ export const messages = {
     'status.live': 'Live',
     'status.previous': 'Earlier',
     'status.rollbackOf': 'Copy of {stamp}',
+    'status.platformRollbackOf': '{platform} only: copy of {stamp}',
     'platform.built': 'New bundle',
     'platform.carried': 'Kept from {stamp}',
     'platform.copied': 'Copy of {stamp}',
@@ -191,6 +202,15 @@ export const messages = {
       'Apps on app version {version} get this release from their next launch. iOS and Android change together.',
     'rollback.note':
       'The chosen release is copied and published as a new release. Existing releases are not deleted.',
+    'rollback.target': 'What to roll back',
+    'rollback.both': 'iOS and Android',
+    'rollback.only': '{platform} only',
+    'rollback.bodyOnly':
+      '{platform} apps of app version {version} get the bundle of this release from their next launch. {other} apps keep the bundle that is live now.',
+    'rollback.noteOnly':
+      'The {platform} bundle of this release and the {other} bundle that is live now are published together as a new release. Existing releases are not deleted. If the {other} app was rebuilt and shipped after the live bundle was first published, that app gets the older code in this release.',
+    'rollback.refused':
+      'Not rolled back. That platform already serves the same bundle, another release has just been published, or another rollback is running',
     'rollback.confirm': 'Roll back',
     'rollback.done': 'Rolled back',
     'rollback.failed':

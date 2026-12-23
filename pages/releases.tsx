@@ -19,6 +19,9 @@ import {
   AlertDialogBody,
   AlertDialogFooter,
   Flex,
+  Radio,
+  RadioGroup,
+  Stack,
 } from '@chakra-ui/react';
 import { Fragment, useMemo, useRef, useState } from 'react';
 import { SlRefresh } from 'react-icons/sl';
@@ -27,6 +30,7 @@ import { activeReleasePaths } from '../apiUtils/helpers/activeReleases';
 import { requireAdminPageAuth } from '../apiUtils/helpers/AuthHelper';
 import { pageInfoProps } from '../apiUtils/helpers/PageProps';
 import {
+  PlatformName,
   ReleaseRow,
   groupByRuntime,
   parseReleaseMessage,
@@ -39,6 +43,7 @@ import {
   PlatformCell,
   PlatformLabel,
   cardShadow,
+  platformName,
   thStyle,
   useReleases,
 } from '../components/releaseView';
@@ -51,6 +56,9 @@ export default function ReleasesPage() {
   const [rollingBack, setRollingBack] = useState(false);
   const [openPath, setOpenPath] = useState<string | null>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
+  // Both platforms unless the dialog says otherwise.
+  const [target, setTarget] = useState<'both' | PlatformName>('both');
+  const other = target === 'ios' ? 'android' : 'ios';
 
   const groups = useMemo(() => groupByRuntime(releases), [releases]);
   const activePaths = useMemo(() => activeReleasePaths(releases), [releases]);
@@ -60,24 +68,36 @@ export default function ReleasesPage() {
     if (!selectedRelease) return;
     setRollingBack(true);
     try {
-      const response = await fetch('/api/rollback', {
+      const response = await fetch(target === 'both' ? '/api/rollback' : '/api/rollback-platform', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          path: selectedRelease.path,
-          runtimeVersion: selectedRelease.runtimeVersion,
-          commitHash: selectedRelease.commitHash,
-          commitMessage: selectedRelease.commitMessage,
-        }),
+        body: JSON.stringify(
+          target === 'both'
+            ? {
+                path: selectedRelease.path,
+                runtimeVersion: selectedRelease.runtimeVersion,
+                commitHash: selectedRelease.commitHash,
+                commitMessage: selectedRelease.commitMessage,
+              }
+            : {
+                runtimeVersion: selectedRelease.runtimeVersion,
+                release: stampOfPath(selectedRelease.path),
+                platform: target,
+              }
+        ),
       });
       if (response.status === 401) {
         window.location.href = '/';
         return;
       }
-      if (!response.ok) {
-        throw new Error(`POST /api/rollback: ${response.status}`);
+      if (response.status === 409 && target !== 'both') {
+        // Refused: nothing was published.
+        showToast(t('rollback.refused'), 'error');
+      } else if (!response.ok) {
+        throw new Error(`POST ${response.url}: ${response.status}`);
+      } else {
+        showToast(t('rollback.done'), 'success');
       }
-      showToast(t('rollback.done'), 'success');
     } catch (error) {
       console.error(error);
       showToast(t('rollback.failed'), 'error');
@@ -254,7 +274,12 @@ export default function ReleasesPage() {
                             </Text>
                             {info.rollbackOf && (
                               <Text fontSize="xs" color="purple.600" mt={1}>
-                                {t('status.rollbackOf', { stamp: info.rollbackOf })}
+                                {info.platformRollback && info.onePlatform
+                                  ? t('status.platformRollbackOf', {
+                                      platform: platformName[info.onePlatform.built],
+                                      stamp: info.rollbackOf,
+                                    })
+                                  : t('status.rollbackOf', { stamp: info.rollbackOf })}
                               </Text>
                             )}
                           </Td>
@@ -289,7 +314,10 @@ export default function ReleasesPage() {
                                 aria-label={t('rollback.for', {
                                   stamp: stampOfPath(release.path) ?? release.path,
                                 })}
-                                onClick={() => setSelectedRelease(release)}>
+                                onClick={() => {
+                                  setTarget('both');
+                                  setSelectedRelease(release);
+                                }}>
                                 {t('rollback.button')}
                               </Button>
                             )}
@@ -344,8 +372,37 @@ export default function ReleasesPage() {
 
             <AlertDialogBody>
               <Text color="gray.600" fontSize="sm" mb={4}>
-                {t('rollback.body', { version: selectedRelease?.runtimeVersion ?? '' })}
+                {target === 'both'
+                  ? t('rollback.body', { version: selectedRelease?.runtimeVersion ?? '' })
+                  : t('rollback.bodyOnly', {
+                      version: selectedRelease?.runtimeVersion ?? '',
+                      platform: platformName[target],
+                      other: platformName[other],
+                    })}
               </Text>
+              <RadioGroup
+                aria-label={t('rollback.target')}
+                value={target}
+                onChange={(value) => setTarget(value as typeof target)}
+                isDisabled={rollingBack}
+                colorScheme="primary"
+                mb={4}>
+                <Text fontSize="xs" fontWeight="600" color="gray.500" mb={2}>
+                  {t('rollback.target')}
+                </Text>
+                <Stack direction="row" spacing={5}>
+                  <Radio value="both">
+                    <Text fontSize="sm">{t('rollback.both')}</Text>
+                  </Radio>
+                  {(['ios', 'android'] as const).map((platform) => (
+                    <Radio key={platform} value={platform}>
+                      <Text fontSize="sm">
+                        {t('rollback.only', { platform: platformName[platform] })}
+                      </Text>
+                    </Radio>
+                  ))}
+                </Stack>
+              </RadioGroup>
               <Box bg="gray.50" borderRadius="10px" p={3} mb={3}>
                 <Text fontSize="sm" fontFamily="mono" color="gray.700">
                   {selectedRelease && (stampOfPath(selectedRelease.path) ?? selectedRelease.path)}
@@ -359,7 +416,12 @@ export default function ReleasesPage() {
               </Box>
               <Box bg="orange.50" border="1px" borderColor="orange.200" borderRadius="10px" p={3}>
                 <Text fontSize="sm" color="orange.700">
-                  {t('rollback.note')}
+                  {target === 'both'
+                    ? t('rollback.note')
+                    : t('rollback.noteOnly', {
+                        platform: platformName[target],
+                        other: platformName[other],
+                      })}
                 </Text>
               </Box>
             </AlertDialogBody>

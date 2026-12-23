@@ -2,7 +2,13 @@ import { Box, Grid, HStack, Text } from '@chakra-ui/react';
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { FaAndroid, FaApple } from 'react-icons/fa';
 
-import { Downloads, PlatformName, ReleaseInfo, ReleaseRow } from '../apiUtils/helpers/releaseInfo';
+import {
+  Downloads,
+  PlatformName,
+  ReleaseInfo,
+  ReleaseRow,
+  platformOrigin,
+} from '../apiUtils/helpers/releaseInfo';
 import { usePage } from './i18n';
 
 export function useReleases() {
@@ -51,13 +57,13 @@ const platformIcon = {
   ios: <FaApple size="0.8rem" color="#374151" aria-hidden />,
   android: <FaAndroid size="0.8rem" color="#16A34A" aria-hidden />,
 };
-const platformLabel = { ios: 'iOS', android: 'Android' };
+export const platformName = { ios: 'iOS', android: 'Android' };
 
 export function PlatformLabel({ platform }: { platform: PlatformName }) {
   return (
     <HStack spacing={1}>
       {platformIcon[platform]}
-      <Text as="span">{platformLabel[platform]}</Text>
+      <Text as="span">{platformName[platform]}</Text>
     </HStack>
   );
 }
@@ -86,22 +92,20 @@ export function PlatformCell({
       fontSize="sm"
       whiteSpace="nowrap">
       {(['ios', 'android'] as const).map((platform) => {
-        const carried = info.onePlatform?.carried === platform;
+        const origin = platformOrigin(info, platform);
         return (
           <Fragment key={platform}>
             <Box color="gray.700" fontWeight="500">
               <PlatformLabel platform={platform} />
             </Box>
             {/* A zip with no database row: its message, and so what it carries, is unknown. */}
-            <Text
-              color={!known || carried || info.rollbackOf ? 'gray.500' : 'green.700'}
-              fontSize="xs">
+            <Text color={known && origin === 'built' ? 'green.700' : 'gray.500'} fontSize="xs">
               {!known
                 ? '-'
-                : carried
+                : origin === 'carried'
                 ? t('platform.carried', { stamp: info.onePlatform!.carriedFrom })
-                : info.rollbackOf
-                ? t('platform.copied', { stamp: info.rollbackOf })
+                : origin === 'copied'
+                ? t('platform.copied', { stamp: info.rollbackOf! })
                 : t('platform.built')}
             </Text>
             <Text color="gray.700" fontSize="xs" fontWeight="600">

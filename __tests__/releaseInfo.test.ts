@@ -4,6 +4,7 @@ import {
   hostName,
   isDevHost,
   parseReleaseMessage,
+  platformOrigin,
   stampOfPath,
 } from '../apiUtils/helpers/releaseInfo';
 
@@ -13,6 +14,7 @@ describe('parseReleaseMessage', () => {
       message: 'fix: login',
       rollbackOf: null,
       onePlatform: null,
+      platformRollback: false,
     });
   });
 
@@ -21,6 +23,7 @@ describe('parseReleaseMessage', () => {
       message: 'fix: login',
       rollbackOf: null,
       onePlatform: { built: 'android', carried: 'ios', carriedFrom: '20261222182224' },
+      platformRollback: false,
     });
   });
 
@@ -31,6 +34,7 @@ describe('parseReleaseMessage', () => {
       message: 'a',
       rollbackOf: '20261222182840',
       onePlatform: { built: 'ios', carried: 'android', carriedFrom: '20261222182224' },
+      platformRollback: false,
     });
   });
 
@@ -38,6 +42,30 @@ describe('parseReleaseMessage', () => {
     const info = parseReleaseMessage('rollback to 20261222000002: rollback to 20261222000001: a');
     expect(info.rollbackOf).toBe('20261222000002');
     expect(info.message).toBe('a');
+  });
+
+  it('reads a rollback of one platform', () => {
+    expect(
+      parseReleaseMessage('[ios only, android <- 20261222182840] rollback to 20261222182224: a')
+    ).toEqual({
+      message: 'a',
+      rollbackOf: '20261222182224',
+      onePlatform: { built: 'ios', carried: 'android', carriedFrom: '20261222182840' },
+      platformRollback: true,
+    });
+  });
+
+  it('reads a whole rollback of a release that rolled back one platform', () => {
+    expect(
+      parseReleaseMessage(
+        'rollback to 20261223000000: [ios only, android <- 20261222182840] rollback to 20261222182224: a'
+      )
+    ).toEqual({
+      message: 'a',
+      rollbackOf: '20261223000000',
+      onePlatform: { built: 'ios', carried: 'android', carriedFrom: '20261222182840' },
+      platformRollback: false,
+    });
   });
 
   it('treats the stored placeholder and a missing message as no message', () => {
@@ -48,13 +76,47 @@ describe('parseReleaseMessage', () => {
 
   it('does not read a prefix from the middle of a message', () => {
     const raw = 'note: [ios only, android <- 20261222182224] and rollback to 20261222000001: x';
-    expect(parseReleaseMessage(raw)).toEqual({ message: raw, rollbackOf: null, onePlatform: null });
+    expect(parseReleaseMessage(raw)).toEqual({
+      message: raw,
+      rollbackOf: null,
+      onePlatform: null,
+      platformRollback: false,
+    });
   });
 
   it('ignores a prefix that names one platform twice', () => {
     const raw = '[ios only, ios <- 20261222182224] a';
     expect(parseReleaseMessage(raw).onePlatform).toBeNull();
     expect(parseReleaseMessage(raw).message).toBe(raw);
+  });
+});
+
+describe('platformOrigin', () => {
+  const origins = (raw: string) => {
+    const info = parseReleaseMessage(raw);
+    return [platformOrigin(info, 'ios'), platformOrigin(info, 'android')];
+  };
+
+  it('tells a new bundle, a kept one and a copy apart', () => {
+    expect(origins('fix: login')).toEqual(['built', 'built']);
+    expect(origins('[ios only, android <- 20261222182840] a')).toEqual(['built', 'carried']);
+    expect(origins('rollback to 20261222182224: a')).toEqual(['copied', 'copied']);
+    expect(origins('[ios only, android <- 20261222182840] rollback to 20261222182224: a')).toEqual([
+      'copied',
+      'carried',
+    ]);
+  });
+
+  it('calls both platforms copies when a one-platform release is rolled back to whole', () => {
+    expect(origins('rollback to 20261223000000: [ios only, android <- 20261222182840] a')).toEqual([
+      'copied',
+      'copied',
+    ]);
+    expect(
+      origins(
+        'rollback to 20261223000000: [ios only, android <- 20261222182840] rollback to 20261222182224: a'
+      )
+    ).toEqual(['copied', 'copied']);
   });
 });
 
