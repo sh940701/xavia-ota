@@ -4,8 +4,7 @@ export function showToast(message: string, type: 'success' | 'error') {
   const { toast } = createStandaloneToast();
 
   toast({
-    title: type === 'success' ? 'Success' : 'Error',
-    description: message,
+    title: message,
     status: type,
     duration: 5000,
     isClosable: true,

@@ -1,5 +1,4 @@
-'use client';
-
+import type { GetServerSideProps } from 'next';
 import { useState } from 'react';
 import { useRouter } from 'next/router';
 import {
@@ -14,10 +13,14 @@ import {
 } from '@chakra-ui/react';
 import Image from 'next/image';
 
+import { pageInfoProps } from '../apiUtils/helpers/PageProps';
+import { usePage } from '../components/i18n';
+
 export default function Home() {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const router = useRouter();
+  const { t } = usePage();
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -28,14 +31,13 @@ export default function Home() {
         body: JSON.stringify({ password }),
       });
 
-      const data = await response.json();
       if (!response.ok) {
-        setError(data.error);
+        setError(t(response.status === 401 ? 'login.wrongPassword' : 'login.failed'));
       } else {
         router.push('/dashboard');
       }
     } catch (err) {
-      setError('Failed to login');
+      setError(t('login.failed'));
       console.error(err);
     }
   };
@@ -46,8 +48,7 @@ export default function Home() {
       display="flex"
       alignItems="center"
       justifyContent="center"
-      style={{ background: 'linear-gradient(135deg, #5655D7 0%, #3d3cb8 50%, #2d2c8a 100%)' }}
-    >
+      style={{ background: 'linear-gradient(135deg, #5655D7 0%, #3d3cb8 50%, #2d2c8a 100%)' }}>
       <Box
         bg="white"
         borderRadius="20px"
@@ -55,8 +56,7 @@ export default function Home() {
         w="full"
         maxW="400px"
         mx={4}
-        boxShadow="0 25px 60px rgba(0,0,0,0.3)"
-      >
+        boxShadow="0 25px 60px rgba(0,0,0,0.3)">
         {/* Logo */}
         <Box display="flex" justifyContent="center" mb={8}>
           <Image
@@ -64,15 +64,15 @@ export default function Home() {
             width={160}
             height={56}
             style={{ objectFit: 'contain' }}
-            alt="Xavia Logo"
+            alt="Xavia"
           />
         </Box>
 
-        <Heading size="md" color="gray.800" mb={1} textAlign="center">
-          Admin Portal
+        <Heading as="h1" size="md" color="gray.800" mb={1} textAlign="center">
+          {t('login.title')}
         </Heading>
         <Text color="gray.500" fontSize="sm" textAlign="center" mb={8}>
-          Enter your password to continue
+          {t('login.subtitle')}
         </Text>
 
         <form onSubmit={handleLogin}>
@@ -85,7 +85,9 @@ export default function Home() {
                   setPassword(e.target.value);
                   setError('');
                 }}
-                placeholder="Password"
+                placeholder={t('login.password')}
+                aria-label={t('login.password')}
+                autoFocus
                 size="lg"
                 borderRadius="10px"
                 borderColor="gray.200"
@@ -108,9 +110,8 @@ export default function Home() {
                 boxShadow: '0 4px 12px rgba(86,85,215,0.4)',
               }}
               _active={{ bg: '#4040A1', transform: 'translateY(0)' }}
-              transition="all 0.15s ease"
-            >
-              Sign In
+              transition="all 0.15s ease">
+              {t('login.submit')}
             </Button>
           </VStack>
         </form>
@@ -118,3 +119,7 @@ export default function Home() {
     </Box>
   );
 }
+
+export const getServerSideProps: GetServerSideProps = async (context) => {
+  return { props: pageInfoProps(context) };
+};

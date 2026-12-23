@@ -1,0 +1,218 @@
+import { createContext, useContext } from 'react';
+
+export type Lang = 'ko' | 'en';
+
+export const LANG_COOKIE = 'xavia_lang';
+
+// One flat dictionary per language. `{name}` is replaced by the value passed to t().
+export const messages = {
+  ko: {
+    'nav.dashboard': '대시보드',
+    'nav.releases': '릴리스',
+    'nav.logout': '로그아웃',
+    'nav.language': 'English',
+    'env.dev': '개발 서버',
+    'env.prod': '운영 서버',
+
+    'login.title': '관리자 로그인',
+    'login.subtitle': '비밀번호를 입력하세요',
+    'login.password': '비밀번호',
+    'login.submit': '로그인',
+    'login.wrongPassword': '비밀번호가 맞지 않습니다',
+    'login.failed': '로그인하지 못했습니다. 잠시 뒤 다시 시도하세요',
+
+    'common.refresh': '새로고침',
+    'common.loading': '불러오는 중입니다',
+    'common.loadFailed': '목록을 불러오지 못했습니다. 새로고침해 보세요',
+    'common.noMessage': '설명 없음',
+    'common.cancel': '취소',
+
+    'dashboard.title': '대시보드',
+    'dashboard.subtitle': '앱 버전마다 지금 어떤 업데이트가 나가고 있는지 봅니다',
+    'dashboard.live': '지금 배포 중',
+    'dashboard.liveEmpty': '아직 발행한 릴리스가 없습니다',
+    'dashboard.allReleases': '전체 릴리스 보기',
+    'dashboard.totalReleases': '전체 릴리스',
+    'dashboard.totalSent': '기기에 보낸 횟수',
+    'dashboard.iosSent': 'iOS에 보낸 횟수',
+    'dashboard.androidSent': 'Android에 보낸 횟수',
+    'dashboard.howTitle': '업데이트가 가는 곳',
+    'dashboard.howDev': '이 서버의 업데이트는 개발(dev) 빌드만 받습니다.',
+    'dashboard.howProd': '이 서버의 업데이트는 운영(prod) 빌드가 받습니다.',
+    'dashboard.howVersion':
+      '업데이트는 발행한 코드와 앱 버전이 같은 앱만 받습니다. 대상 앱 버전은 발행할 때 정해지고, 이 화면에서는 바꿀 수 없습니다.',
+    'dashboard.howNone':
+      '릴리스가 없는 앱 버전은 스토어 빌드에 들어 있는 코드를 그대로 씁니다. 서버에 연결하지 못할 때도 같습니다.',
+    'dashboard.howPlatform':
+      '릴리스 하나에는 iOS와 Android 번들이 함께 들어 있습니다. 한 플랫폼만 발행하면 다른 쪽은 나가 있던 번들을 그대로 씁니다.',
+    'dashboard.howRollback':
+      '이 화면에서 할 수 있는 일은 이전 릴리스로 롤백하는 것입니다. 롤백하면 iOS와 Android가 함께 돌아갑니다.',
+    'dashboard.howSent':
+      '보낸 횟수는 서버가 기기에 그 릴리스를 내려준 횟수입니다. 한 기기가 여러 번 받을 수 있습니다.',
+
+    'releases.title': '릴리스',
+    'releases.subtitle': '앱 버전별 발행 이력입니다. 맨 위 릴리스가 지금 기기에 나갑니다',
+    'releases.empty': '아직 발행한 릴리스가 없습니다',
+    'releases.count': '릴리스 {count}개',
+
+    'col.appVersion': '앱 버전',
+    'col.release': '릴리스',
+    'col.status': '상태',
+    'col.message': '설명',
+    'col.platforms': '플랫폼',
+    'col.commit': '커밋',
+    'col.published': '발행 시각',
+    'col.iosSent': 'iOS 보냄',
+    'col.androidSent': 'Android 보냄',
+    'col.size': '크기',
+    'col.action': '롤백',
+
+    'release.appVersion': '앱 버전 {version}',
+    'release.updateId': '업데이트 ID',
+    'release.stampHint': '릴리스 이름은 발행 시각(UTC)입니다',
+    'status.live': '배포 중',
+    'status.previous': '이전',
+    'status.rollbackOf': '{stamp} 복사본',
+    'platform.built': '새 번들',
+    'platform.carried': '{stamp} 그대로',
+
+    'rollback.button': '이 릴리스로',
+    'rollback.title': '이 릴리스로 롤백',
+    'rollback.body':
+      '앱 버전 {version} 앱이 다음 실행부터 이 릴리스를 받습니다. iOS와 Android가 함께 바뀝니다.',
+    'rollback.note':
+      '고른 릴리스를 복사해 새 릴리스로 발행합니다. 기존 릴리스는 지워지지 않습니다.',
+    'rollback.confirm': '롤백',
+    'rollback.done': '롤백했습니다',
+    'rollback.failed': '롤백하지 못했습니다. 다시 시도하세요',
+  },
+  en: {
+    'nav.dashboard': 'Dashboard',
+    'nav.releases': 'Releases',
+    'nav.logout': 'Log out',
+    'nav.language': '한국어',
+    'env.dev': 'Development server',
+    'env.prod': 'Production server',
+
+    'login.title': 'Admin sign-in',
+    'login.subtitle': 'Enter your password',
+    'login.password': 'Password',
+    'login.submit': 'Sign in',
+    'login.wrongPassword': 'That password is not correct',
+    'login.failed': 'Could not sign in. Try again in a moment',
+
+    'common.refresh': 'Refresh',
+    'common.loading': 'Loading',
+    'common.loadFailed': 'Could not load the list. Try refreshing',
+    'common.noMessage': 'No message',
+    'common.cancel': 'Cancel',
+
+    'dashboard.title': 'Dashboard',
+    'dashboard.subtitle': 'Which update each app version is getting right now',
+    'dashboard.live': 'Live now',
+    'dashboard.liveEmpty': 'No release has been published yet',
+    'dashboard.allReleases': 'See all releases',
+    'dashboard.totalReleases': 'All releases',
+    'dashboard.totalSent': 'Times sent to devices',
+    'dashboard.iosSent': 'Times sent to iOS',
+    'dashboard.androidSent': 'Times sent to Android',
+    'dashboard.howTitle': 'Where updates go',
+    'dashboard.howDev': 'Only development (dev) builds get updates from this server.',
+    'dashboard.howProd': 'Production (prod) builds get updates from this server.',
+    'dashboard.howVersion':
+      'An update reaches only apps whose app version matches the published code. The target app version is set when you publish and cannot be changed here.',
+    'dashboard.howNone':
+      'An app version with no release runs the code shipped in its store build. The same happens when the server cannot be reached.',
+    'dashboard.howPlatform':
+      'One release holds both the iOS and the Android bundle. When you publish one platform, the other keeps the bundle that was already live.',
+    'dashboard.howRollback':
+      'What you can do here is roll back to an earlier release. A rollback moves iOS and Android together.',
+    'dashboard.howSent':
+      'Times sent counts how often the server handed that release to a device. One device can get it more than once.',
+
+    'releases.title': 'Releases',
+    'releases.subtitle': 'Publish history per app version. The top release is what devices get now',
+    'releases.empty': 'No release has been published yet',
+    'releases.count': '{count} releases',
+
+    'col.appVersion': 'App version',
+    'col.release': 'Release',
+    'col.status': 'Status',
+    'col.message': 'Message',
+    'col.platforms': 'Platforms',
+    'col.commit': 'Commit',
+    'col.published': 'Published',
+    'col.iosSent': 'iOS sent',
+    'col.androidSent': 'Android sent',
+    'col.size': 'Size',
+    'col.action': 'Rollback',
+
+    'release.appVersion': 'App version {version}',
+    'release.updateId': 'Update ID',
+    'release.stampHint': 'A release is named by its publish time (UTC)',
+    'status.live': 'Live',
+    'status.previous': 'Earlier',
+    'status.rollbackOf': 'Copy of {stamp}',
+    'platform.built': 'New bundle',
+    'platform.carried': 'Kept from {stamp}',
+
+    'rollback.button': 'Roll back to this',
+    'rollback.title': 'Roll back to this release',
+    'rollback.body':
+      'Apps on app version {version} get this release from their next launch. iOS and Android change together.',
+    'rollback.note':
+      'The chosen release is copied and published as a new release. Existing releases are not deleted.',
+    'rollback.confirm': 'Roll back',
+    'rollback.done': 'Rolled back',
+    'rollback.failed': 'Could not roll back. Try again',
+  },
+};
+
+export type MessageKey = keyof typeof messages.ko;
+
+export function translate(
+  lang: Lang,
+  key: MessageKey,
+  vars: Record<string, string | number> = {}
+): string {
+  return messages[lang][key].replace(/\{(\w+)\}/g, (placeholder, name) =>
+    name in vars ? String(vars[name]) : placeholder
+  );
+}
+
+export function parseLang(value: string | undefined): Lang {
+  return value === 'en' ? 'en' : 'ko';
+}
+
+/** Set by every page's getServerSideProps, so the server and the browser render the same text. */
+export interface PageInfo {
+  lang: Lang;
+  /** Host name this server is reached at, from the HOST setting. */
+  host: string | null;
+}
+
+export const PageContext = createContext<PageInfo>({ lang: 'ko', host: null });
+
+export function usePage() {
+  const page = useContext(PageContext);
+  return {
+    ...page,
+    t: (key: MessageKey, vars?: Record<string, string | number>) => translate(page.lang, key, vars),
+  };
+}
+
+/** Local time of the viewer, with the zone named: release names themselves are UTC. */
+export function formatDateTime(value: string | number | Date, lang: Lang): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return '-';
+  }
+  return new Intl.DateTimeFormat(lang === 'ko' ? 'ko-KR' : 'en-US', {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    timeZoneName: 'short',
+  }).format(date);
+}
