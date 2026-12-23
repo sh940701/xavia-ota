@@ -21,20 +21,20 @@ import { SlRefresh } from 'react-icons/sl';
 
 import { requireAdminPageAuth } from '../apiUtils/helpers/AuthHelper';
 import { ServerInfo, pageInfoProps, serverInfo } from '../apiUtils/helpers/PageProps';
-import { isDevHost, parseReleaseMessage, stampOfPath } from '../apiUtils/helpers/releaseInfo';
+import {
+  groupByRuntime,
+  isDevHost,
+  parseReleaseMessage,
+  stampOfPath,
+} from '../apiUtils/helpers/releaseInfo';
 import Layout from '../components/Layout';
 import { formatDateTime, usePage } from '../components/i18n';
-import {
-  PlatformCell,
-  cardShadow,
-  groupByRuntime,
-  thStyle,
-  useReleases,
-} from '../components/releaseView';
+import { PlatformCell, cardShadow, thStyle, useReleases } from '../components/releaseView';
 
 interface StatCardProps {
   label: string;
-  value: number;
+  /** Null until the list has loaded. */
+  value: number | null;
   icon: React.ReactNode;
   iconColor: string;
   iconBg: string;
@@ -49,7 +49,7 @@ function StatCard({ label, value, icon, iconColor, iconBg }: StatCardProps) {
             {label}
           </Text>
           <Text fontSize="3xl" fontWeight="700" color="gray.800" lineHeight={1}>
-            {value.toLocaleString()}
+            {value === null ? '-' : value.toLocaleString()}
           </Text>
         </Box>
         <Box
@@ -75,6 +75,7 @@ export default function Dashboard({ server }: { server: ServerInfo }) {
   const { t, lang, host } = usePage();
   const { releases, loading, failed, reload } = useReleases();
   const groups = useMemo(() => groupByRuntime(releases), [releases]);
+  const ready = !loading && !failed;
   // Only a stamped zip is served, so a runtime holding other files alone has nothing live.
   const live = groups.filter((group) => stampOfPath(group.releases[0].path));
   const sent = groups.reduce(
@@ -227,28 +228,28 @@ export default function Dashboard({ server }: { server: ServerInfo }) {
       <SimpleGrid columns={{ base: 1, md: 2, xl: 4 }} spacing={5} mb={6}>
         <StatCard
           label={t('dashboard.totalReleases')}
-          value={releases.length}
+          value={ready ? releases.length : null}
           icon={<FaBoxOpen />}
           iconColor="#5655D7"
           iconBg="#EEEEF9"
         />
         <StatCard
           label={t('dashboard.totalSent')}
-          value={sent.total}
+          value={ready ? sent.total : null}
           icon={<FaCloudDownloadAlt />}
           iconColor="#0EA5E9"
           iconBg="#E0F2FE"
         />
         <StatCard
           label={t('dashboard.iosSent')}
-          value={sent.ios}
+          value={ready ? sent.ios : null}
           icon={<FaApple />}
           iconColor="#374151"
           iconBg="#F3F4F6"
         />
         <StatCard
           label={t('dashboard.androidSent')}
-          value={sent.android}
+          value={ready ? sent.android : null}
           icon={<FaAndroid />}
           iconColor="#16A34A"
           iconBg="#DCFCE7"

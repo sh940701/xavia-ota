@@ -125,6 +125,34 @@ describe('Release detail API', () => {
     expect(body.android.sameAsPrevious).toBeNull();
   });
 
+  it('still describes a release when the one before cannot be read', async () => {
+    files['updates/2.8.3/20261222182224.zip'] = Buffer.from('broken');
+
+    const { status, body } = await get({ runtimeVersion: '2.8.3', release: '20261222182840' });
+
+    expect(status).toBe(200);
+    expect(body.previous).toBe('20261222182224');
+    expect(body.android.sameAsPrevious).toBeNull();
+  });
+
+  it('holds one zip at a time, however many releases are asked for at once', async () => {
+    let open = 0;
+    let most = 0;
+    storage.downloadFile.mockImplementation(async (path: string) => {
+      most = Math.max(most, ++open);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      open--;
+      return files[path];
+    });
+
+    await Promise.all([
+      get({ runtimeVersion: '2.8.3', release: '20261222182840' }),
+      get({ runtimeVersion: '2.8.3', release: '20261222182224' }),
+    ]);
+
+    expect(most).toBe(1);
+  });
+
   it('reads each zip from storage once', async () => {
     await get({ runtimeVersion: '2.8.3', release: '20261222182840' });
     await get({ runtimeVersion: '2.8.3', release: '20261222182840' });

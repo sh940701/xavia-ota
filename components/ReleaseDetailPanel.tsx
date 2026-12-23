@@ -2,9 +2,9 @@ import { Box, Button, HStack, SimpleGrid, Text } from '@chakra-ui/react';
 import { useEffect, useState } from 'react';
 
 import type { PlatformDetail, ReleaseDetail } from '../apiUtils/helpers/ReleaseDetail';
-import { stampOfPath } from '../apiUtils/helpers/releaseInfo';
+import { ReleaseRow, stampOfPath } from '../apiUtils/helpers/releaseInfo';
 import { usePage } from './i18n';
-import { PlatformLabel, ReleaseRow, formatFileSize } from './releaseView';
+import { PlatformLabel, formatFileSize } from './releaseView';
 import { showToast } from './toast';
 
 function CopyLine({ label, value }: { label: string; value: string | null }) {
@@ -24,8 +24,12 @@ function CopyLine({ label, value }: { label: string; value: string | null }) {
         colorScheme="primary"
         flexShrink={0}
         onClick={async () => {
-          await navigator.clipboard.writeText(value);
-          showToast(t('common.copied'), 'success');
+          try {
+            await navigator.clipboard.writeText(value);
+            showToast(t('common.copied'), 'success');
+          } catch {
+            showToast(t('common.copyFailed'), 'error');
+          }
         }}>
         {t('common.copy')}
       </Button>
@@ -54,12 +58,20 @@ function PlatformBox({
         </Text>
       ) : (
         <>
-          <Text fontSize="sm" color={detail.sameAsPrevious ? 'gray.600' : 'green.700'} mb={2}>
-            {detail.sameAsPrevious === null
+          <Text
+            fontSize="sm"
+            color={detail.sameAsPrevious === false ? 'green.700' : 'gray.600'}
+            mb={2}>
+            {previous === null
               ? t('detail.first')
-              : t(detail.sameAsPrevious ? 'detail.same' : 'detail.changed', {
-                  stamp: previous ?? '',
-                })}
+              : t(
+                  detail.sameAsPrevious === null
+                    ? 'detail.unknown'
+                    : detail.sameAsPrevious
+                    ? 'detail.same'
+                    : 'detail.changed',
+                  { stamp: previous }
+                )}
           </Text>
           <Text fontSize="xs" color="gray.600">
             {t('detail.bundle')} {formatFileSize(detail.bundleSize)}
@@ -91,6 +103,10 @@ export default function ReleaseDetailPanel({ release }: { release: ReleaseRow })
     });
     fetch(`/api/release-detail?${query}`)
       .then(async (response) => {
+        if (response.status === 401) {
+          window.location.href = '/';
+          return;
+        }
         if (!response.ok) throw new Error(`GET /api/release-detail: ${response.status}`);
         const body = await response.json();
         if (current) setDetail(body);

@@ -70,10 +70,15 @@ async function readSummary(zipPath: string): Promise<Summary> {
   };
 }
 
+// A release zip is tens of MB and this process also serves devices, so zips are read one at a
+// time, whatever the number of rows opened in the dashboard.
+let reading: Promise<unknown> = Promise.resolve();
+
 function summaryOf(zipPath: string): Promise<Summary> {
   let summary = summaries.get(zipPath);
   if (!summary) {
-    summary = readSummary(zipPath);
+    summary = reading.then(() => readSummary(zipPath));
+    reading = summary.catch(() => undefined);
     summaries.set(zipPath, summary);
     // A failed read is not remembered: storage may only have been unavailable.
     summary.catch(() => summaries.delete(zipPath));
@@ -98,11 +103,11 @@ export async function getReleaseDetail(
     .sort();
   const previous = stamps.pop() ?? null;
 
-  const [summary, before] = await Promise.all([
-    summaryOf(`${directory}/${stamp}.zip`),
-    // The comparison is extra: a previous zip that cannot be read must not hide this release.
-    previous ? summaryOf(`${directory}/${previous}.zip`).catch(() => null) : null,
-  ]);
+  const summary = await summaryOf(`${directory}/${stamp}.zip`);
+  // The comparison is extra: a previous zip that cannot be read must not hide this release.
+  const before = previous
+    ? await summaryOf(`${directory}/${previous}.zip`).catch(() => null)
+    : null;
   const compare = (name: 'ios' | 'android'): PlatformDetail | null => {
     const platform = summary[name];
     return (

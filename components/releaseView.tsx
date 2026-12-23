@@ -2,34 +2,8 @@ import { Box, HStack, Text, VStack } from '@chakra-ui/react';
 import { useCallback, useEffect, useState } from 'react';
 import { FaAndroid, FaApple } from 'react-icons/fa';
 
-import { PlatformName, ReleaseInfo, stampOfPath } from '../apiUtils/helpers/releaseInfo';
+import { PlatformName, ReleaseInfo, ReleaseRow } from '../apiUtils/helpers/releaseInfo';
 import { usePage } from './i18n';
-
-export interface Downloads {
-  ios: number;
-  android: number;
-  total: number;
-}
-
-/** One row of GET /api/releases. */
-export interface ReleaseRow {
-  id: string | null;
-  path: string;
-  runtimeVersion: string;
-  timestamp: string;
-  size: number;
-  commitHash: string | null;
-  commitMessage?: string | null;
-  updateId: string | null;
-  downloads: Downloads;
-}
-
-export interface RuntimeGroup {
-  runtimeVersion: string;
-  /** Newest first, so the first one is what the manifest serves. */
-  releases: ReleaseRow[];
-  totalDownloads: Downloads;
-}
 
 export function useReleases() {
   const [releases, setReleases] = useState<ReleaseRow[]>([]);
@@ -40,7 +14,8 @@ export function useReleases() {
     try {
       const response = await fetch('/api/releases');
       if (response.status === 401) {
-        // The session ran out while the page was open.
+        // The session ran out while the page was open. Stay in the loading state until the
+        // login page replaces this one.
         window.location.href = '/';
         return;
       }
@@ -52,9 +27,8 @@ export function useReleases() {
     } catch (error) {
       console.error(error);
       setFailed(true);
-    } finally {
-      setLoading(false);
     }
+    setLoading(false);
   }, []);
 
   useEffect(() => {
@@ -62,31 +36,6 @@ export function useReleases() {
   }, [reload]);
 
   return { releases, loading, failed, reload };
-}
-
-// Stamped releases by stamp, as the manifest orders them. Any other file goes last.
-const byNewest = (a: ReleaseRow, b: ReleaseRow) =>
-  (stampOfPath(b.path) ?? '').localeCompare(stampOfPath(a.path) ?? '') ||
-  new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime();
-
-/** Runtimes in the order of their latest publish, each with its releases newest first. */
-export function groupByRuntime(releases: ReleaseRow[]): RuntimeGroup[] {
-  const groups = new Map<string, ReleaseRow[]>();
-  for (const release of [...releases].sort(byNewest)) {
-    groups.set(release.runtimeVersion, [...(groups.get(release.runtimeVersion) ?? []), release]);
-  }
-  return Array.from(groups, ([runtimeVersion, rows]) => ({
-    runtimeVersion,
-    releases: rows,
-    totalDownloads: rows.reduce(
-      (sum, row) => ({
-        ios: sum.ios + row.downloads.ios,
-        android: sum.android + row.downloads.android,
-        total: sum.total + row.downloads.total,
-      }),
-      { ios: 0, android: 0, total: 0 }
-    ),
-  }));
 }
 
 const platformIcon = {
@@ -124,9 +73,11 @@ export function PlatformCell({ info, known }: { info: ReleaseInfo; known: boolea
             <Box color="gray.700" fontWeight="500" minW="4.75rem">
               <PlatformLabel platform={platform} />
             </Box>
-            <Text color={carried ? 'gray.500' : 'green.700'} fontSize="xs">
+            <Text color={carried || info.rollbackOf ? 'gray.500' : 'green.700'} fontSize="xs">
               {carried
                 ? t('platform.carried', { stamp: info.onePlatform!.carriedFrom })
+                : info.rollbackOf
+                ? t('platform.copied', { stamp: info.rollbackOf })
                 : t('platform.built')}
             </Text>
           </HStack>

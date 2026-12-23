@@ -42,13 +42,13 @@ export const messages = {
     'dashboard.howVersion':
       '업데이트는 발행한 코드와 앱 버전이 같은 앱만 받습니다. 대상 앱 버전은 발행할 때 정해지고, 이 화면에서는 바꿀 수 없습니다.',
     'dashboard.howNone':
-      '릴리스가 없는 앱 버전은 스토어 빌드에 들어 있는 코드를 그대로 씁니다. 서버에 연결하지 못할 때도 같습니다.',
+      '릴리스가 없는 앱 버전은 스토어 빌드에 들어 있는 코드를 그대로 씁니다. 서버에 연결하지 못하면 마지막으로 받은 업데이트를 쓰고, 받은 적이 없으면 스토어 빌드의 코드를 씁니다.',
     'dashboard.howPlatform':
       '릴리스 하나에는 iOS와 Android 번들이 함께 들어 있습니다. 한 플랫폼만 발행하면 다른 쪽은 나가 있던 번들을 그대로 씁니다.',
     'dashboard.howRollback':
-      '이 화면에서 할 수 있는 일은 이전 릴리스로 롤백하는 것입니다. 롤백하면 iOS와 Android가 함께 돌아갑니다.',
+      '릴리스 화면에서 이전 릴리스로 롤백할 수 있습니다. 롤백하면 iOS와 Android가 함께 돌아갑니다.',
     'dashboard.howSent':
-      '보낸 횟수는 서버가 기기에 그 릴리스를 내려준 횟수입니다. 한 기기가 여러 번 받을 수 있습니다.',
+      '보낸 횟수는 서버가 기기에 그 릴리스를 받으라고 응답한 횟수입니다. 내려받기를 끝낸 횟수가 아니고, 한 기기가 여러 번 셀 수 있습니다.',
 
     'releases.title': '릴리스',
     'releases.subtitle': '앱 버전별 발행 이력입니다. 맨 위 릴리스가 지금 기기에 나갑니다',
@@ -75,6 +75,7 @@ export const messages = {
     'status.rollbackOf': '{stamp} 복사본',
     'platform.built': '새 번들',
     'platform.carried': '{stamp} 그대로',
+    'platform.copied': '{stamp} 복사본',
 
     'rollback.button': '이 릴리스로',
     'rollback.title': '이 릴리스로 롤백',
@@ -84,12 +85,17 @@ export const messages = {
       '고른 릴리스를 복사해 새 릴리스로 발행합니다. 기존 릴리스는 지워지지 않습니다.',
     'rollback.confirm': '롤백',
     'rollback.done': '롤백했습니다',
-    'rollback.failed': '롤백하지 못했습니다. 다시 시도하세요',
+    'rollback.failed':
+      '롤백 요청이 실패했습니다. 목록에서 배포 중인 릴리스를 확인한 뒤 다시 시도하세요',
+    'rollback.for': '{stamp} 릴리스로 롤백',
+    'detail.for': '{stamp} 릴리스 상세',
+    'detail.unknown': '{stamp} 릴리스와 비교하지 못했습니다',
+    'common.copyFailed': '복사하지 못했습니다',
 
     'detail.show': '상세',
     'detail.hide': '닫기',
     'detail.loading': '릴리스 내용을 읽는 중입니다',
-    'detail.failed': '릴리스 내용을 읽지 못했습니다. 다시 열어 보세요',
+    'detail.failed': '릴리스 내용을 읽지 못했습니다. 닫았다가 다시 열어 보세요',
     'detail.appVersion': '번들에 적힌 앱 버전',
     'detail.bundle': 'JS 번들',
     'detail.assets': '에셋 {count}개',
@@ -150,13 +156,13 @@ export const messages = {
     'dashboard.howVersion':
       'An update reaches only apps whose app version matches the published code. The target app version is set when you publish and cannot be changed here.',
     'dashboard.howNone':
-      'An app version with no release runs the code shipped in its store build. The same happens when the server cannot be reached.',
+      'An app version with no release runs the code shipped in its store build. When the server cannot be reached, the app runs the last update it received, or the store build code if it never received one.',
     'dashboard.howPlatform':
       'One release holds both the iOS and the Android bundle. When you publish one platform, the other keeps the bundle that was already live.',
     'dashboard.howRollback':
-      'What you can do here is roll back to an earlier release. A rollback moves iOS and Android together.',
+      'On the Releases page you can roll back to an earlier release. A rollback moves iOS and Android together.',
     'dashboard.howSent':
-      'Times sent counts how often the server handed that release to a device. One device can get it more than once.',
+      'Times sent counts how often the server told a device to take that release. It is not the number of finished downloads, and one device can count more than once.',
 
     'releases.title': 'Releases',
     'releases.subtitle': 'Publish history per app version. The top release is what devices get now',
@@ -183,6 +189,7 @@ export const messages = {
     'status.rollbackOf': 'Copy of {stamp}',
     'platform.built': 'New bundle',
     'platform.carried': 'Kept from {stamp}',
+    'platform.copied': 'Copy of {stamp}',
 
     'rollback.button': 'Roll back to this',
     'rollback.title': 'Roll back to this release',
@@ -192,7 +199,12 @@ export const messages = {
       'The chosen release is copied and published as a new release. Existing releases are not deleted.',
     'rollback.confirm': 'Roll back',
     'rollback.done': 'Rolled back',
-    'rollback.failed': 'Could not roll back. Try again',
+    'rollback.failed':
+      'The rollback request failed. Check which release is live in the list, then try again',
+    'rollback.for': 'Roll back to release {stamp}',
+    'detail.for': 'Details of release {stamp}',
+    'detail.unknown': 'Could not compare with release {stamp}',
+    'common.copyFailed': 'Could not copy',
 
     'detail.show': 'Details',
     'detail.hide': 'Close',

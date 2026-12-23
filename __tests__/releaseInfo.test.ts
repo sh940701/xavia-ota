@@ -1,4 +1,6 @@
+import { activeReleasePaths } from '../apiUtils/helpers/activeReleases';
 import {
+  groupByRuntime,
   hostName,
   isDevHost,
   parseReleaseMessage,
@@ -79,6 +81,47 @@ describe('hostName and isDevHost', () => {
     expect(isDevHost('localhost')).toBe(true);
     expect(isDevHost('ota.syeong.com')).toBe(false);
     expect(isDevHost('devices.example.com')).toBe(false);
+    expect(isDevHost('ota.example.dev')).toBe(false);
+    expect(isDevHost('ota-dev.example.dev')).toBe(true);
     expect(isDevHost(null)).toBe(false);
+  });
+});
+
+describe('groupByRuntime', () => {
+  const row = (runtimeVersion: string, name: string, ios = 0, android = 0) => ({
+    id: name,
+    path: `updates/${runtimeVersion}/${name}`,
+    runtimeVersion,
+    timestamp: '2026-12-22T00:00:00.000Z',
+    size: 1,
+    commitHash: 'abc',
+    updateId: null,
+    downloads: { ios, android, total: ios + android },
+  });
+  const rows = [
+    row('1.0.0', 'backup.zip'),
+    row('1.0.0', '20261222061033.zip', 1, 2),
+    row('2.0.0', '20261101000000.zip'),
+    row('1.0.0', '20261222071033.zip', 3, 4),
+    row('2.0.0', '20261201000000.zip'),
+  ];
+
+  it('puts the release the manifest serves first in every runtime', () => {
+    const live = activeReleasePaths(rows);
+    const groups = groupByRuntime(rows);
+
+    expect(groups.map((group) => group.runtimeVersion)).toEqual(['1.0.0', '2.0.0']);
+    for (const group of groups) {
+      expect(live.has(group.releases[0].path)).toBe(true);
+    }
+    expect(groups[0].releases.map((release) => release.path)).toEqual([
+      'updates/1.0.0/20261222071033.zip',
+      'updates/1.0.0/20261222061033.zip',
+      'updates/1.0.0/backup.zip',
+    ]);
+  });
+
+  it('adds up what each runtime sent per platform', () => {
+    expect(groupByRuntime(rows)[0].totalDownloads).toEqual({ ios: 4, android: 6, total: 10 });
   });
 });

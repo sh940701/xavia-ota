@@ -26,17 +26,20 @@ import { SlRefresh } from 'react-icons/sl';
 import { activeReleasePaths } from '../apiUtils/helpers/activeReleases';
 import { requireAdminPageAuth } from '../apiUtils/helpers/AuthHelper';
 import { pageInfoProps } from '../apiUtils/helpers/PageProps';
-import { parseReleaseMessage, stampOfPath } from '../apiUtils/helpers/releaseInfo';
+import {
+  ReleaseRow,
+  groupByRuntime,
+  parseReleaseMessage,
+  stampOfPath,
+} from '../apiUtils/helpers/releaseInfo';
 import Layout from '../components/Layout';
 import ReleaseDetailPanel from '../components/ReleaseDetailPanel';
 import { formatDateTime, usePage } from '../components/i18n';
 import {
   PlatformCell,
   PlatformLabel,
-  ReleaseRow,
   cardShadow,
   formatFileSize,
-  groupByRuntime,
   thStyle,
   useReleases,
 } from '../components/releaseView';
@@ -68,16 +71,22 @@ export default function ReleasesPage() {
           commitMessage: selectedRelease.commitMessage,
         }),
       });
+      if (response.status === 401) {
+        window.location.href = '/';
+        return;
+      }
       if (!response.ok) {
         throw new Error(`POST /api/rollback: ${response.status}`);
       }
       showToast(t('rollback.done'), 'success');
       setSelectedRelease(null);
-      reload();
     } catch (error) {
       console.error(error);
       showToast(t('rollback.failed'), 'error');
     } finally {
+      // Also after a failure: the server copies the zip before it writes the row, so a failed
+      // request may already be live.
+      reload();
       setRollingBack(false);
     }
   };
@@ -293,6 +302,9 @@ export default function ReleasesPage() {
                                 borderRadius="8px"
                                 fontSize="xs"
                                 fontWeight="600"
+                                aria-label={t('rollback.for', {
+                                  stamp: stampOfPath(release.path) ?? release.path,
+                                })}
                                 onClick={() => setSelectedRelease(release)}>
                                 {t('rollback.button')}
                               </Button>
@@ -307,6 +319,9 @@ export default function ReleasesPage() {
                                 borderRadius="8px"
                                 fontSize="xs"
                                 aria-expanded={isOpen}
+                                aria-label={t('detail.for', {
+                                  stamp: stampOfPath(release.path) ?? '',
+                                })}
                                 onClick={() => setOpenPath(isOpen ? null : release.path)}>
                                 {t(isOpen ? 'detail.hide' : 'detail.show')}
                               </Button>

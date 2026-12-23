@@ -49,9 +49,15 @@ export function stampOfPath(path: string): string | null {
   return /(?:^|\/)(\d{14})\.zip$/.exec(path)?.[1] ?? null;
 }
 
-/** `ota-dev.example.com`, `dev.example.com` and localhost serve development builds. */
+/**
+ * `ota-dev.example.com`, `dev.example.com` and localhost serve development builds.
+ * The last label is left out, so a production host on a `.dev` domain is not one of them.
+ */
 export function isDevHost(host: string | null): boolean {
-  return host !== null && /(^|[.-])dev([.-]|$)|^localhost$|^127\.0\.0\.1$/.test(host);
+  if (host === null) return false;
+  const labels = host.split('.');
+  const name = labels.length > 1 ? labels.slice(0, -1).join('.') : host;
+  return /(^|[.-])dev([.-]|$)/.test(name) || host === 'localhost' || host === '127.0.0.1';
 }
 
 /** Host name of the HOST setting, which may or may not carry a scheme and a port. */
@@ -61,4 +67,55 @@ export function hostName(hostSetting: string | undefined): string | null {
     .replace(/^[a-z]+:\/\//i, '')
     .replace(/[/:].*$/, '');
   return host || null;
+}
+
+export interface Downloads {
+  ios: number;
+  android: number;
+  total: number;
+}
+
+/** One row of GET /api/releases. */
+export interface ReleaseRow {
+  id: string | null;
+  path: string;
+  runtimeVersion: string;
+  timestamp: string;
+  size: number;
+  commitHash: string | null;
+  commitMessage?: string | null;
+  updateId: string | null;
+  downloads: Downloads;
+}
+
+export interface RuntimeGroup {
+  runtimeVersion: string;
+  /** Newest first, so the first one is what the manifest serves. */
+  releases: ReleaseRow[];
+  totalDownloads: Downloads;
+}
+
+// Stamped releases by stamp, as the manifest orders them. Any other file goes last.
+const byNewest = (a: ReleaseRow, b: ReleaseRow) =>
+  (stampOfPath(b.path) ?? '').localeCompare(stampOfPath(a.path) ?? '') ||
+  new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime();
+
+/** Runtimes in the order of their latest publish, each with its releases newest first. */
+export function groupByRuntime(releases: ReleaseRow[]): RuntimeGroup[] {
+  const groups = new Map<string, ReleaseRow[]>();
+  for (const release of [...releases].sort(byNewest)) {
+    groups.set(release.runtimeVersion, [...(groups.get(release.runtimeVersion) ?? []), release]);
+  }
+  return Array.from(groups, ([runtimeVersion, rows]) => ({
+    runtimeVersion,
+    releases: rows,
+    totalDownloads: rows.reduce(
+      (sum, row) => ({
+        ios: sum.ios + row.downloads.ios,
+        android: sum.android + row.downloads.android,
+        total: sum.total + row.downloads.total,
+      }),
+      { ios: 0, android: 0, total: 0 }
+    ),
+  }));
 }
