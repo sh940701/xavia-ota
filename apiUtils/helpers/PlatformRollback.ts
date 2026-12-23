@@ -145,7 +145,11 @@ export async function rollBackPlatform(
       throw new RollbackRefused(`${stamp} is not an earlier release of ${runtimeVersion}`);
     }
     const database = DatabaseFactory.getDatabase();
-    const source = await database.getReleaseByPath(`${directory}/${stamp}.zip`);
+    // Not getReleaseByPath(): it is the device path's lookup and leaves the message out
+    // (Postgres) or returns the columns under their database names (Supabase).
+    const source = (await database.listReleases()).find(
+      (release) => release.path === `${directory}/${stamp}.zip`
+    );
     if (!source) throw new RollbackRefused(`${stamp} has no record`);
 
     const { zip, metadataJson } = await composeRelease(
