@@ -20,7 +20,7 @@ import { FaCloudDownloadAlt, FaBoxOpen, FaApple, FaAndroid } from 'react-icons/f
 import { SlRefresh } from 'react-icons/sl';
 
 import { requireAdminPageAuth } from '../apiUtils/helpers/AuthHelper';
-import { pageInfoProps } from '../apiUtils/helpers/PageProps';
+import { ServerInfo, pageInfoProps, serverInfo } from '../apiUtils/helpers/PageProps';
 import { isDevHost, parseReleaseMessage, stampOfPath } from '../apiUtils/helpers/releaseInfo';
 import Layout from '../components/Layout';
 import { formatDateTime, usePage } from '../components/i18n';
@@ -71,7 +71,7 @@ function StatCard({ label, value, icon, iconColor, iconBg }: StatCardProps) {
   );
 }
 
-export default function Dashboard() {
+export default function Dashboard({ server }: { server: ServerInfo }) {
   const { t, lang, host } = usePage();
   const { releases, loading, failed, reload } = useReleases();
   const groups = useMemo(() => groupByRuntime(releases), [releases]);
@@ -224,7 +224,7 @@ export default function Dashboard() {
         </Box>
       </Box>
 
-      <SimpleGrid columns={{ base: 1, md: 2, xl: 4 }} spacing={5}>
+      <SimpleGrid columns={{ base: 1, md: 2, xl: 4 }} spacing={5} mb={6}>
         <StatCard
           label={t('dashboard.totalReleases')}
           value={releases.length}
@@ -254,10 +254,57 @@ export default function Dashboard() {
           iconBg="#DCFCE7"
         />
       </SimpleGrid>
+
+      <Box bg="white" borderRadius="16px" boxShadow={cardShadow} p={6}>
+        <Text as="h2" fontSize="md" fontWeight="700" color="gray.800" mb={3}>
+          {t('server.title')}
+        </Text>
+        <Box
+          as="dl"
+          display="grid"
+          gridTemplateColumns="8rem 1fr"
+          rowGap={2}
+          fontSize="sm"
+          color="gray.700"
+          mb={3}>
+          <Text as="dt" color="gray.500">
+            {t('server.host')}
+          </Text>
+          <Text as="dd">{host ?? '-'}</Text>
+          <Text as="dt" color="gray.500">
+            {t('server.storage')}
+          </Text>
+          <Text as="dd">{server.storage ?? '-'}</Text>
+          <Text as="dt" color="gray.500">
+            {t('server.database')}
+          </Text>
+          <Text as="dd">{server.database ?? '-'}</Text>
+          <Text as="dt" color="gray.500">
+            {t('server.signing')}
+          </Text>
+          <Text as="dd">
+            {server.signingKeyFingerprint ? (
+              <>
+                {t('server.signingOn')}
+                <Text as="span" color="gray.500" ml={2} fontFamily="mono" fontSize="xs">
+                  {t('server.fingerprint', { fingerprint: server.signingKeyFingerprint })}
+                </Text>
+              </>
+            ) : (
+              t('server.signingOff')
+            )}
+          </Text>
+        </Box>
+        <Text color="gray.500" fontSize="xs" maxW="46rem">
+          {t('server.note')}
+        </Text>
+      </Box>
     </Layout>
   );
 }
 
 export const getServerSideProps: GetServerSideProps = async (context) => {
-  return requireAdminPageAuth(context) ?? { props: pageInfoProps(context) };
+  return (
+    requireAdminPageAuth(context) ?? { props: { ...pageInfoProps(context), server: serverInfo() } }
+  );
 };

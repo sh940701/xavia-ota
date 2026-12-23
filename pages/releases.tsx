@@ -20,7 +20,7 @@ import {
   AlertDialogFooter,
   Flex,
 } from '@chakra-ui/react';
-import { useMemo, useRef, useState } from 'react';
+import { Fragment, useMemo, useRef, useState } from 'react';
 import { SlRefresh } from 'react-icons/sl';
 
 import { activeReleasePaths } from '../apiUtils/helpers/activeReleases';
@@ -28,6 +28,7 @@ import { requireAdminPageAuth } from '../apiUtils/helpers/AuthHelper';
 import { pageInfoProps } from '../apiUtils/helpers/PageProps';
 import { parseReleaseMessage, stampOfPath } from '../apiUtils/helpers/releaseInfo';
 import Layout from '../components/Layout';
+import ReleaseDetailPanel from '../components/ReleaseDetailPanel';
 import { formatDateTime, usePage } from '../components/i18n';
 import {
   PlatformCell,
@@ -46,6 +47,7 @@ export default function ReleasesPage() {
   const { releases, loading, failed, reload } = useReleases();
   const [selectedRelease, setSelectedRelease] = useState<ReleaseRow | null>(null);
   const [rollingBack, setRollingBack] = useState(false);
+  const [openPath, setOpenPath] = useState<string | null>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
 
   const groups = useMemo(() => groupByRuntime(releases), [releases]);
@@ -185,112 +187,140 @@ export default function ReleasesPage() {
                       {t('col.size')}
                     </Th>
                     <Th {...thStyle}>{t('col.action')}</Th>
+                    <Th {...thStyle}>
+                      <Box as="span" srOnly>
+                        {t('detail.show')}
+                      </Box>
+                    </Th>
                   </Tr>
                 </Thead>
                 <Tbody>
                   {group.releases.map((release) => {
                     const info = parseReleaseMessage(release.commitMessage);
                     const isLive = activePaths.has(release.path);
+                    const isOpen = openPath === release.path;
                     return (
-                      <Tr
-                        key={release.path}
-                        bg={isLive ? 'green.50' : undefined}
-                        borderBottom="1px"
-                        borderColor="gray.100">
-                        <Td py={4}>
-                          <Text
-                            title={release.path}
-                            fontSize="sm"
-                            color="gray.700"
-                            fontWeight="500"
-                            fontFamily="mono">
-                            {stampOfPath(release.path) ?? release.path}
-                          </Text>
-                          {/* The app reports "<runtime> <these 8 characters>" to the server. */}
-                          {release.updateId && (
+                      <Fragment key={release.path}>
+                        <Tr
+                          bg={isLive ? 'green.50' : undefined}
+                          borderBottom="1px"
+                          borderColor="gray.100">
+                          <Td py={4}>
                             <Text
-                              title={`${t('release.updateId')} ${release.updateId}`}
-                              fontSize="xs"
-                              color="gray.500"
-                              fontFamily="mono"
-                              whiteSpace="nowrap"
-                              mt={1}>
-                              ID {release.updateId.slice(0, 8)}
+                              title={release.path}
+                              fontSize="sm"
+                              color="gray.700"
+                              fontWeight="500"
+                              fontFamily="mono">
+                              {stampOfPath(release.path) ?? release.path}
                             </Text>
-                          )}
-                        </Td>
-                        <Td py={4}>
-                          <Badge
-                            colorScheme={isLive ? 'green' : 'gray'}
-                            variant={isLive ? 'solid' : 'subtle'}
-                            borderRadius="20px"
-                            px={3}
-                            py={1}
-                            fontSize="xs"
-                            fontWeight="600"
-                            textTransform="none"
-                            whiteSpace="nowrap">
-                            {t(isLive ? 'status.live' : 'status.previous')}
-                          </Badge>
-                        </Td>
-                        <Td py={4} minW="14rem" maxW="24rem">
-                          <Text fontSize="sm" color={info.message ? 'gray.700' : 'gray.400'}>
-                            {info.message || t('common.noMessage')}
-                          </Text>
-                          {info.rollbackOf && (
-                            <Text fontSize="xs" color="purple.600" mt={1}>
-                              {t('status.rollbackOf', { stamp: info.rollbackOf })}
-                            </Text>
-                          )}
-                        </Td>
-                        <Td py={4}>
-                          <PlatformCell info={info} known={release.id !== null} />
-                        </Td>
-                        <Td py={4}>
-                          <Text
-                            title={release.commitHash ?? undefined}
-                            fontSize="xs"
-                            color="gray.500"
-                            fontFamily="mono">
-                            {release.commitHash?.slice(0, 9) ?? '-'}
-                          </Text>
-                        </Td>
-                        <Td py={4}>
-                          <Text fontSize="sm" color="gray.600" whiteSpace="nowrap">
-                            {formatDateTime(release.timestamp, lang)}
-                          </Text>
-                        </Td>
-                        <Td py={4} isNumeric>
-                          <Text fontSize="sm" color="gray.700" fontWeight="500">
-                            {release.downloads.ios.toLocaleString()}
-                          </Text>
-                        </Td>
-                        <Td py={4} isNumeric>
-                          <Text fontSize="sm" color="gray.700" fontWeight="500">
-                            {release.downloads.android.toLocaleString()}
-                          </Text>
-                        </Td>
-                        <Td py={4} isNumeric>
-                          <Text fontSize="sm" color="gray.600" whiteSpace="nowrap">
-                            {formatFileSize(release.size)}
-                          </Text>
-                        </Td>
-                        <Td py={4}>
-                          {/* The rollback route needs the commit hash of a database row. */}
-                          {!isLive && release.commitHash && (
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              colorScheme="orange"
-                              borderRadius="8px"
+                            {/* The app reports "<runtime> <these 8 characters>" to the server. */}
+                            {release.updateId && (
+                              <Text
+                                title={`${t('release.updateId')} ${release.updateId}`}
+                                fontSize="xs"
+                                color="gray.500"
+                                fontFamily="mono"
+                                whiteSpace="nowrap"
+                                mt={1}>
+                                ID {release.updateId.slice(0, 8)}
+                              </Text>
+                            )}
+                          </Td>
+                          <Td py={4}>
+                            <Badge
+                              colorScheme={isLive ? 'green' : 'gray'}
+                              variant={isLive ? 'solid' : 'subtle'}
+                              borderRadius="20px"
+                              px={3}
+                              py={1}
                               fontSize="xs"
                               fontWeight="600"
-                              onClick={() => setSelectedRelease(release)}>
-                              {t('rollback.button')}
-                            </Button>
-                          )}
-                        </Td>
-                      </Tr>
+                              textTransform="none"
+                              whiteSpace="nowrap">
+                              {t(isLive ? 'status.live' : 'status.previous')}
+                            </Badge>
+                          </Td>
+                          <Td py={4} minW="14rem" maxW="24rem">
+                            <Text fontSize="sm" color={info.message ? 'gray.700' : 'gray.400'}>
+                              {info.message || t('common.noMessage')}
+                            </Text>
+                            {info.rollbackOf && (
+                              <Text fontSize="xs" color="purple.600" mt={1}>
+                                {t('status.rollbackOf', { stamp: info.rollbackOf })}
+                              </Text>
+                            )}
+                          </Td>
+                          <Td py={4}>
+                            <PlatformCell info={info} known={release.id !== null} />
+                          </Td>
+                          <Td py={4}>
+                            <Text
+                              title={release.commitHash ?? undefined}
+                              fontSize="xs"
+                              color="gray.500"
+                              fontFamily="mono">
+                              {release.commitHash?.slice(0, 9) ?? '-'}
+                            </Text>
+                          </Td>
+                          <Td py={4}>
+                            <Text fontSize="sm" color="gray.600" whiteSpace="nowrap">
+                              {formatDateTime(release.timestamp, lang)}
+                            </Text>
+                          </Td>
+                          <Td py={4} isNumeric>
+                            <Text fontSize="sm" color="gray.700" fontWeight="500">
+                              {release.downloads.ios.toLocaleString()}
+                            </Text>
+                          </Td>
+                          <Td py={4} isNumeric>
+                            <Text fontSize="sm" color="gray.700" fontWeight="500">
+                              {release.downloads.android.toLocaleString()}
+                            </Text>
+                          </Td>
+                          <Td py={4} isNumeric>
+                            <Text fontSize="sm" color="gray.600" whiteSpace="nowrap">
+                              {formatFileSize(release.size)}
+                            </Text>
+                          </Td>
+                          <Td py={4}>
+                            {/* The rollback route needs the commit hash of a database row. */}
+                            {!isLive && release.commitHash && (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                colorScheme="orange"
+                                borderRadius="8px"
+                                fontSize="xs"
+                                fontWeight="600"
+                                onClick={() => setSelectedRelease(release)}>
+                                {t('rollback.button')}
+                              </Button>
+                            )}
+                          </Td>
+                          <Td py={4}>
+                            {stampOfPath(release.path) && (
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                colorScheme="primary"
+                                borderRadius="8px"
+                                fontSize="xs"
+                                aria-expanded={isOpen}
+                                onClick={() => setOpenPath(isOpen ? null : release.path)}>
+                                {t(isOpen ? 'detail.hide' : 'detail.show')}
+                              </Button>
+                            )}
+                          </Td>
+                        </Tr>
+                        {isOpen && (
+                          <Tr>
+                            <Td colSpan={11} p={0}>
+                              <ReleaseDetailPanel release={release} />
+                            </Td>
+                          </Tr>
+                        )}
+                      </Fragment>
                     );
                   })}
                 </Tbody>
