@@ -174,7 +174,7 @@ export default function ReleasesPage() {
             </Flex>
 
             <Box overflowX="auto">
-              <Table variant="simple">
+              <Table variant="simple" size="sm">
                 <Thead>
                   <Tr bg="gray.50">
                     <Th {...thStyle} title={t('release.stampHint')}>
@@ -249,7 +249,7 @@ export default function ReleasesPage() {
                               {t(isLive ? 'status.live' : 'status.previous')}
                             </Badge>
                           </Td>
-                          <Td py={4} minW="14rem" maxW="24rem">
+                          <Td py={4} minW="10rem" maxW="24rem">
                             <Text fontSize="sm" color={info.message ? 'gray.700' : 'gray.400'}>
                               {info.message || t('common.noMessage')}
                             </Text>
