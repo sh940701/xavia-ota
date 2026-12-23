@@ -89,7 +89,7 @@ export const messages = {
     'rollback.noteOnly':
       '이 릴리스의 {platform} 번들과 지금 나가 있는 {other} 번들을 묶어 새 릴리스로 발행합니다. 기존 릴리스는 지워지지 않습니다. {other} 앱을 지금 나가 있는 번들이 처음 발행된 뒤에 다시 빌드해 배포했다면, 그 앱은 이 릴리스에 든 더 오래된 코드를 받습니다.',
     'rollback.refused':
-      '롤백하지 않았습니다. 그 플랫폼이 이미 같은 번들을 쓰고 있거나, 방금 다른 릴리스가 발행됐습니다',
+      '롤백하지 않았습니다. 그 플랫폼이 이미 같은 번들을 쓰고 있거나, 방금 다른 릴리스가 발행됐거나, 다른 롤백이 진행 중입니다',
     'rollback.confirm': '롤백',
     'rollback.done': '롤백했습니다',
     'rollback.failed':
@@ -210,7 +210,7 @@ export const messages = {
     'rollback.noteOnly':
       'The {platform} bundle of this release and the {other} bundle that is live now are published together as a new release. Existing releases are not deleted. If the {other} app was rebuilt and shipped after the live bundle was first published, that app gets the older code in this release.',
     'rollback.refused':
-      'Not rolled back. That platform already serves the same bundle, or another release has just been published',
+      'Not rolled back. That platform already serves the same bundle, another release has just been published, or another rollback is running',
     'rollback.confirm': 'Roll back',
     'rollback.done': 'Rolled back',
     'rollback.failed':

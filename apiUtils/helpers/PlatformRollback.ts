@@ -1,11 +1,14 @@
 import AdmZip from 'adm-zip';
 import moment from 'moment';
+import { promisify } from 'util';
+import zlib from 'zlib';
 
 import { DatabaseFactory } from '../database/DatabaseFactory';
 import { StorageFactory } from '../storage/StorageFactory';
 import { PlatformName, platformRollbackMessage } from './releaseInfo';
 import { ReleaseHelper } from './ReleaseHelper';
 import { UpdateHelper } from './UpdateHelper';
+import { withDeadline } from './withDeadline';
 import { ZipHelper } from './ZipHelper';
 
 /** The rollback was not done, and nothing was written. */
@@ -32,11 +35,22 @@ const entryOf = (zip: AdmZip, name: string): AdmZip.IZipEntry => {
   return entry;
 };
 
-// Not getData(): that inflates on the thread that answers devices.
-const dataOf = (entry: AdmZip.IZipEntry): Promise<Buffer> =>
-  new Promise((resolve, reject) =>
-    entry.getDataAsync((data, error) => (error ? reject(new Error(error)) : resolve(data)))
-  );
+const inflateRaw = promisify(zlib.inflateRaw);
+
+// The file of one entry, checked against the checksum the zip records for it.
+// - Not getData(): that inflates on the thread that answers devices.
+// - Not getDataAsync(): on a damaged stream it never calls back (adm-zip 0.5.16 listens for no
+//   zlib error), so the request would hang and hold `composing` until a restart.
+const dataOf = async (entry: AdmZip.IZipEntry): Promise<Buffer> => {
+  const stored = entry.getCompressedData();
+  const { method } = entry.header;
+  if (method !== 0 && method !== 8) {
+    throw new Error(`${entry.entryName} is compressed with method ${method}`);
+  }
+  const data = method === 0 ? stored : await inflateRaw(stored);
+  if (zlib.crc32(data) !== entry.header.crc) throw new Error(`${entry.entryName} is damaged`);
+  return data;
+};
 
 /**
  * A release zip with `platform` as `source` has it and the other platform as `live` has it:
@@ -86,18 +100,24 @@ export async function composeRelease(
   // The promise form deflates off the thread that answers devices.
   const zip = await composed.toBufferPromise();
 
-  // A file that is missing or damaged here would be a release no device can finish downloading.
+  // A file that is missing or damaged here would be a release no device can finish downloading:
+  // read every file back out of the new zip, and compare it with its source.
   const written = new AdmZip(zip);
   for (const [name, entry] of Array.from(copied)) {
-    if (written.getEntry(name)?.header.crc !== entry.header.crc) {
+    const copy = written.getEntry(name);
+    if (!copy || copy.header.crc !== entry.header.crc) {
       throw new Error(`The composed release does not hold ${name} as its source does`);
     }
+    await dataOf(copy);
   }
   return { zip, metadataJson };
 }
 
 // Composing holds two releases and the new one in memory, next to what devices are served from.
 let composing = false;
+// An upload that never ends would refuse every later platform rollback. One that ends after
+// this still makes the release live; the dashboard says to check the list after a failure.
+const UPLOAD_DEADLINE_MS = 120_000;
 
 /**
  * Publishes a release that takes `platform` back to release `stamp` and leaves the other
@@ -140,7 +160,11 @@ export async function rollBackPlatform(
     if (after[after.length - 1] !== liveStamp || timestamp <= liveStamp) {
       throw new RollbackRefused('Another release went live meanwhile');
     }
-    const newPath = await storage.uploadFile(`${directory}/${timestamp}.zip`, zip);
+    const newPath = await withDeadline(
+      storage.uploadFile(`${directory}/${timestamp}.zip`, zip),
+      UPLOAD_DEADLINE_MS,
+      `upload of ${directory}/${timestamp}.zip`
+    );
     UpdateHelper.invalidateLatest(runtimeVersion);
 
     await database.createRelease({

@@ -220,6 +220,35 @@ describe('Platform rollback API', () => {
     expect(written()).toHaveLength(0);
   });
 
+  it('fails on a damaged file, writes nothing, and works again once the release is repaired', async () => {
+    const path = `updates/2.8.3/${OLD}.zip`;
+    const sound = files[path];
+    const damaged = Buffer.from(sound);
+    const entry = new AdmZip(damaged).getEntry(bundleOf('ios', 'ios1'))!;
+    entry.getData(); // reads the local header, which says where the stream starts
+    const start = (entry.header as unknown as { realDataOffset: number }).realDataOffset;
+    damaged.fill(0xff, start, start + entry.header.compressedSize);
+    files[path] = damaged;
+
+    expect((await rollBack('ios')).status).toBe(500);
+    expect(written()).toHaveLength(0);
+
+    ZipHelper.resetCacheForTest();
+    files[path] = sound;
+    expect((await rollBack('ios')).status).toBe(200);
+  });
+
+  it('cuts a long message to 255 characters', async () => {
+    rows[`updates/2.8.3/${OLD}.zip`].commitMessage = 'm'.repeat(400);
+
+    expect((await rollBack('ios')).status).toBe(200);
+    const { commitMessage } = database.createRelease.mock.calls[0][0] as { commitMessage: string };
+    expect(commitMessage).toHaveLength(255);
+    expect(commitMessage.startsWith(`[ios only, android <- ${LIVE}] rollback to ${OLD}: mmm`)).toBe(
+      true
+    );
+  });
+
   it('refuses when another release went live while it was composing', async () => {
     const list = storage.listFiles.getMockImplementation()!;
     storage.listFiles
