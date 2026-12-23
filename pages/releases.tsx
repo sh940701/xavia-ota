@@ -34,12 +34,11 @@ import {
 } from '../apiUtils/helpers/releaseInfo';
 import Layout from '../components/Layout';
 import ReleaseDetailPanel from '../components/ReleaseDetailPanel';
-import { formatDateTime, usePage } from '../components/i18n';
+import { formatDateAndTime, usePage } from '../components/i18n';
 import {
   PlatformCell,
   PlatformLabel,
   cardShadow,
-  formatFileSize,
   thStyle,
   useReleases,
 } from '../components/releaseView';
@@ -184,17 +183,7 @@ export default function ReleasesPage() {
                     <Th {...thStyle}>{t('col.status')}</Th>
                     <Th {...thStyle}>{t('col.message')}</Th>
                     <Th {...thStyle}>{t('col.platforms')}</Th>
-                    <Th {...thStyle}>{t('col.commit')}</Th>
                     <Th {...thStyle}>{t('col.published')}</Th>
-                    <Th {...thStyle} isNumeric>
-                      {t('col.iosSent')}
-                    </Th>
-                    <Th {...thStyle} isNumeric>
-                      {t('col.androidSent')}
-                    </Th>
-                    <Th {...thStyle} isNumeric>
-                      {t('col.size')}
-                    </Th>
                     <Th {...thStyle}>{t('col.action')}</Th>
                     <Th {...thStyle}>
                       <Box as="span" srOnly>
@@ -235,6 +224,16 @@ export default function ReleasesPage() {
                                 ID {release.updateId.slice(0, 8)}
                               </Text>
                             )}
+                            {release.commitHash && (
+                              <Text
+                                title={release.commitHash}
+                                fontSize="xs"
+                                color="gray.500"
+                                fontFamily="mono"
+                                whiteSpace="nowrap">
+                                {t('detail.commit')} {release.commitHash.slice(0, 9)}
+                              </Text>
+                            )}
                           </Td>
                           <Td py={4}>
                             <Badge
@@ -261,36 +260,22 @@ export default function ReleasesPage() {
                             )}
                           </Td>
                           <Td py={4}>
-                            <PlatformCell info={info} known={release.id !== null} />
+                            <PlatformCell
+                              info={info}
+                              known={release.id !== null}
+                              sent={release.downloads}
+                            />
                           </Td>
                           <Td py={4}>
-                            <Text
-                              title={release.commitHash ?? undefined}
-                              fontSize="xs"
-                              color="gray.500"
-                              fontFamily="mono">
-                              {release.commitHash?.slice(0, 9) ?? '-'}
-                            </Text>
-                          </Td>
-                          <Td py={4}>
-                            <Text fontSize="sm" color="gray.600" whiteSpace="nowrap">
-                              {formatDateTime(release.timestamp, lang)}
-                            </Text>
-                          </Td>
-                          <Td py={4} isNumeric>
-                            <Text fontSize="sm" color="gray.700" fontWeight="500">
-                              {release.downloads.ios.toLocaleString()}
-                            </Text>
-                          </Td>
-                          <Td py={4} isNumeric>
-                            <Text fontSize="sm" color="gray.700" fontWeight="500">
-                              {release.downloads.android.toLocaleString()}
-                            </Text>
-                          </Td>
-                          <Td py={4} isNumeric>
-                            <Text fontSize="sm" color="gray.600" whiteSpace="nowrap">
-                              {formatFileSize(release.size)}
-                            </Text>
+                            {formatDateAndTime(release.timestamp, lang).map((part, index) => (
+                              <Text
+                                key={part}
+                                fontSize={index ? 'xs' : 'sm'}
+                                color={index ? 'gray.500' : 'gray.600'}
+                                whiteSpace="nowrap">
+                                {part}
+                              </Text>
+                            ))}
                           </Td>
                           <Td py={4}>
                             {/* The rollback route needs the commit hash of a database row. */}
@@ -330,7 +315,7 @@ export default function ReleasesPage() {
                         </Tr>
                         {isOpen && (
                           <Tr>
-                            <Td colSpan={11} p={0}>
+                            <Td colSpan={7} p={0}>
                               <ReleaseDetailPanel release={release} />
                             </Td>
                           </Tr>

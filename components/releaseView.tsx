@@ -1,8 +1,8 @@
-import { Box, HStack, Text, VStack } from '@chakra-ui/react';
-import { useCallback, useEffect, useState } from 'react';
+import { Box, Grid, HStack, Text } from '@chakra-ui/react';
+import { Fragment, useCallback, useEffect, useState } from 'react';
 import { FaAndroid, FaApple } from 'react-icons/fa';
 
-import { PlatformName, ReleaseInfo, ReleaseRow } from '../apiUtils/helpers/releaseInfo';
+import { Downloads, PlatformName, ReleaseInfo, ReleaseRow } from '../apiUtils/helpers/releaseInfo';
 import { usePage } from './i18n';
 
 export function useReleases() {
@@ -53,37 +53,55 @@ export function PlatformLabel({ platform }: { platform: PlatformName }) {
   );
 }
 
-/** Which platform's bundle is new in this release, and which was kept from an earlier one. */
-export function PlatformCell({ info, known }: { info: ReleaseInfo; known: boolean }) {
+/**
+ * Which platform's bundle is new in this release and which was kept from an earlier one, with
+ * how often the release was sent to each platform.
+ */
+export function PlatformCell({
+  info,
+  known,
+  sent,
+}: {
+  info: ReleaseInfo;
+  known: boolean;
+  sent: Downloads;
+}) {
   const { t } = usePage();
-  if (!known) {
-    // A zip with no database row: its message, and so what it carries, is unknown.
-    return (
-      <Text fontSize="sm" color="gray.400">
-        -
-      </Text>
-    );
-  }
   return (
-    <VStack align="start" spacing={1}>
+    <Grid
+      templateColumns="auto auto auto"
+      columnGap={3}
+      rowGap={1}
+      alignItems="center"
+      justifyContent="start"
+      fontSize="sm"
+      whiteSpace="nowrap">
       {(['ios', 'android'] as const).map((platform) => {
         const carried = info.onePlatform?.carried === platform;
         return (
-          <HStack key={platform} spacing={2} fontSize="sm" whiteSpace="nowrap">
-            <Box color="gray.700" fontWeight="500" minW="4.75rem">
+          <Fragment key={platform}>
+            <Box color="gray.700" fontWeight="500">
               <PlatformLabel platform={platform} />
             </Box>
-            <Text color={carried || info.rollbackOf ? 'gray.500' : 'green.700'} fontSize="xs">
-              {carried
+            {/* A zip with no database row: its message, and so what it carries, is unknown. */}
+            <Text
+              color={!known || carried || info.rollbackOf ? 'gray.500' : 'green.700'}
+              fontSize="xs">
+              {!known
+                ? '-'
+                : carried
                 ? t('platform.carried', { stamp: info.onePlatform!.carriedFrom })
                 : info.rollbackOf
                 ? t('platform.copied', { stamp: info.rollbackOf })
                 : t('platform.built')}
             </Text>
-          </HStack>
+            <Text color="gray.700" fontSize="xs" fontWeight="600">
+              {t('platform.sent', { count: sent[platform].toLocaleString() })}
+            </Text>
+          </Fragment>
         );
       })}
-    </VStack>
+    </Grid>
   );
 }
 

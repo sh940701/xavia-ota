@@ -60,11 +60,7 @@ export const messages = {
     'col.status': '상태',
     'col.message': '설명',
     'col.platforms': '플랫폼',
-    'col.commit': '커밋',
     'col.published': '발행 시각',
-    'col.iosSent': 'iOS 보냄',
-    'col.androidSent': 'Android 보냄',
-    'col.size': '크기',
     'col.action': '롤백',
 
     'release.appVersion': '앱 버전 {version}',
@@ -76,6 +72,7 @@ export const messages = {
     'platform.built': '새 번들',
     'platform.carried': '{stamp} 그대로',
     'platform.copied': '{stamp} 복사본',
+    'platform.sent': '보냄 {count}',
 
     'rollback.button': '이 릴리스로',
     'rollback.title': '이 릴리스로 롤백',
@@ -106,6 +103,7 @@ export const messages = {
     'detail.updateId': '업데이트 ID',
     'detail.commit': '커밋',
     'detail.file': '저장 경로',
+    'detail.size': '파일 크기',
     'common.copy': '복사',
     'common.copied': '복사했습니다',
 
@@ -174,11 +172,7 @@ export const messages = {
     'col.status': 'Status',
     'col.message': 'Message',
     'col.platforms': 'Platforms',
-    'col.commit': 'Commit',
     'col.published': 'Published',
-    'col.iosSent': 'iOS sent',
-    'col.androidSent': 'Android sent',
-    'col.size': 'Size',
     'col.action': 'Rollback',
 
     'release.appVersion': 'App version {version}',
@@ -190,6 +184,7 @@ export const messages = {
     'platform.built': 'New bundle',
     'platform.carried': 'Kept from {stamp}',
     'platform.copied': 'Copy of {stamp}',
+    'platform.sent': 'Sent {count}',
 
     'rollback.button': 'Roll back to this',
     'rollback.title': 'Roll back to this release',
@@ -220,6 +215,7 @@ export const messages = {
     'detail.updateId': 'Update ID',
     'detail.commit': 'Commit',
     'detail.file': 'Stored at',
+    'detail.size': 'File size',
     'common.copy': 'Copy',
     'common.copied': 'Copied',
 
@@ -270,17 +266,21 @@ export function usePage() {
 }
 
 /** Local time of the viewer, with the zone named: release names themselves are UTC. */
-export function formatDateTime(value: string | number | Date, lang: Lang): string {
+/** The day and the time of day apart, for a narrow table cell. */
+export function formatDateAndTime(value: string | number | Date, lang: Lang): string[] {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) {
-    return '-';
+    return ['-'];
   }
-  return new Intl.DateTimeFormat(lang === 'ko' ? 'ko-KR' : 'en-US', {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-    timeZoneName: 'short',
-  }).format(date);
+  const locale = lang === 'ko' ? 'ko-KR' : 'en-US';
+  return [
+    new Intl.DateTimeFormat(locale, { year: 'numeric', month: 'short', day: 'numeric' }).format(
+      date
+    ),
+    new Intl.DateTimeFormat(locale, {
+      hour: '2-digit',
+      minute: '2-digit',
+      timeZoneName: 'short',
+    }).format(date),
+  ];
 }

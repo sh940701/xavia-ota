@@ -148,6 +148,12 @@ export default function ReleaseDetailPanel({ release }: { release: ReleaseRow })
           )}
         </>
       )}
+      <HStack spacing={3} fontSize="xs" mb={1}>
+        <Text color="gray.500" minW="5.5rem">
+          {t('detail.size')}
+        </Text>
+        <Text color="gray.700">{formatFileSize(release.size)}</Text>
+      </HStack>
       <CopyLine label={t('detail.updateId')} value={release.updateId} />
       <CopyLine label={t('detail.commit')} value={release.commitHash} />
       <CopyLine label={t('detail.file')} value={release.path} />

@@ -28,7 +28,7 @@ import {
   stampOfPath,
 } from '../apiUtils/helpers/releaseInfo';
 import Layout from '../components/Layout';
-import { formatDateTime, usePage } from '../components/i18n';
+import { formatDateAndTime, usePage } from '../components/i18n';
 import { PlatformCell, cardShadow, thStyle, useReleases } from '../components/releaseView';
 
 interface StatCardProps {
@@ -144,12 +144,6 @@ export default function Dashboard({ server }: { server: ServerInfo }) {
                   <Th {...thStyle}>{t('col.message')}</Th>
                   <Th {...thStyle}>{t('col.platforms')}</Th>
                   <Th {...thStyle}>{t('col.published')}</Th>
-                  <Th {...thStyle} isNumeric>
-                    {t('col.iosSent')}
-                  </Th>
-                  <Th {...thStyle} isNumeric>
-                    {t('col.androidSent')}
-                  </Th>
                 </Tr>
               </Thead>
               <Tbody>
@@ -185,22 +179,22 @@ export default function Dashboard({ server }: { server: ServerInfo }) {
                         )}
                       </Td>
                       <Td py={4}>
-                        <PlatformCell info={info} known={release.id !== null} />
+                        <PlatformCell
+                          info={info}
+                          known={release.id !== null}
+                          sent={release.downloads}
+                        />
                       </Td>
                       <Td py={4}>
-                        <Text fontSize="sm" color="gray.600" whiteSpace="nowrap">
-                          {formatDateTime(release.timestamp, lang)}
-                        </Text>
-                      </Td>
-                      <Td py={4} isNumeric>
-                        <Text fontSize="sm" color="gray.700" fontWeight="500">
-                          {release.downloads.ios.toLocaleString()}
-                        </Text>
-                      </Td>
-                      <Td py={4} isNumeric>
-                        <Text fontSize="sm" color="gray.700" fontWeight="500">
-                          {release.downloads.android.toLocaleString()}
-                        </Text>
+                        {formatDateAndTime(release.timestamp, lang).map((part, index) => (
+                          <Text
+                            key={part}
+                            fontSize={index ? 'xs' : 'sm'}
+                            color={index ? 'gray.500' : 'gray.600'}
+                            whiteSpace="nowrap">
+                            {part}
+                          </Text>
+                        ))}
                       </Td>
                     </Tr>
                   );
