@@ -2,6 +2,10 @@ import AdmZip from 'adm-zip';
 
 import { StorageFactory } from '../storage/StorageFactory';
 import { ReleaseHelper } from './ReleaseHelper';
+import { withDeadline } from './withDeadline';
+
+// A download that never ends would hold up every later read of a release.
+const DOWNLOAD_DEADLINE_MS = 60_000;
 
 export interface PlatformDetail {
   bundle: string;
@@ -37,7 +41,13 @@ export function resetReleaseDetailCacheForTest(): void {
 }
 
 async function readSummary(zipPath: string): Promise<Summary> {
-  const zip = new AdmZip(await StorageFactory.getStorage().downloadFile(zipPath));
+  const zip = new AdmZip(
+    await withDeadline(
+      StorageFactory.getStorage().downloadFile(zipPath),
+      DOWNLOAD_DEADLINE_MS,
+      `download of ${zipPath}`
+    )
+  );
   const json = (name: string) => {
     const entry = zip.getEntry(name);
     return entry ? JSON.parse(entry.getData().toString('utf-8')) : null;

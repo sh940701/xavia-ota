@@ -84,8 +84,7 @@ export const messages = {
     'rollback.done': '롤백했습니다',
     'rollback.failed':
       '롤백 요청이 실패했습니다. 목록에서 배포 중인 릴리스를 확인한 뒤 다시 시도하세요',
-    'rollback.for': '{stamp} 릴리스로 롤백',
-    'detail.for': '{stamp} 릴리스 상세',
+    'rollback.for': '이 릴리스로 롤백: {stamp}',
     'detail.unknown': '{stamp} 릴리스와 비교하지 못했습니다',
     'common.copyFailed': '복사하지 못했습니다',
 
@@ -196,8 +195,7 @@ export const messages = {
     'rollback.done': 'Rolled back',
     'rollback.failed':
       'The rollback request failed. Check which release is live in the list, then try again',
-    'rollback.for': 'Roll back to release {stamp}',
-    'detail.for': 'Details of release {stamp}',
+    'rollback.for': 'Roll back to this release: {stamp}',
     'detail.unknown': 'Could not compare with release {stamp}',
     'common.copyFailed': 'Could not copy',
 
@@ -265,8 +263,10 @@ export function usePage() {
   };
 }
 
-/** Local time of the viewer, with the zone named: release names themselves are UTC. */
-/** The day and the time of day apart, for a narrow table cell. */
+/**
+ * Local time of the viewer, with the zone named: release names themselves are UTC.
+ * The day and the time of day come apart, for a narrow table cell.
+ */
 export function formatDateAndTime(value: string | number | Date, lang: Lang): string[] {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) {

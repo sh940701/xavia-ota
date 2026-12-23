@@ -1,5 +1,5 @@
 import { Box, Grid, HStack, Text } from '@chakra-ui/react';
-import { Fragment, useCallback, useEffect, useState } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { FaAndroid, FaApple } from 'react-icons/fa';
 
 import { Downloads, PlatformName, ReleaseInfo, ReleaseRow } from '../apiUtils/helpers/releaseInfo';
@@ -10,9 +10,15 @@ export function useReleases() {
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
 
+  const latest = useRef(0);
+
   const reload = useCallback(async () => {
+    // Only the answer to the latest request is shown, and never the list from before it.
+    const request = ++latest.current;
+    setLoading(true);
     try {
       const response = await fetch('/api/releases');
+      if (request !== latest.current) return;
       if (response.status === 401) {
         // The session ran out while the page was open. Stay in the loading state until the
         // login page replaces this one.
@@ -22,9 +28,12 @@ export function useReleases() {
       if (!response.ok) {
         throw new Error(`GET /api/releases: ${response.status}`);
       }
-      setReleases((await response.json()).releases);
+      const body = await response.json();
+      if (request !== latest.current) return;
+      setReleases(body.releases);
       setFailed(false);
     } catch (error) {
+      if (request !== latest.current) return;
       console.error(error);
       setFailed(true);
     }

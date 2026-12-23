@@ -78,16 +78,15 @@ export default function ReleasesPage() {
         throw new Error(`POST /api/rollback: ${response.status}`);
       }
       showToast(t('rollback.done'), 'success');
-      setSelectedRelease(null);
     } catch (error) {
       console.error(error);
       showToast(t('rollback.failed'), 'error');
-    } finally {
-      // Also after a failure: the server copies the zip before it writes the row, so a failed
-      // request may already be live.
-      reload();
-      setRollingBack(false);
     }
+    // Also after a failure: the server copies the zip before it writes the row, so a failed
+    // request may already be live. The dialog closes so that the list is read before a retry.
+    setSelectedRelease(null);
+    setRollingBack(false);
+    reload();
   };
 
   return (
@@ -304,9 +303,9 @@ export default function ReleasesPage() {
                                 borderRadius="8px"
                                 fontSize="xs"
                                 aria-expanded={isOpen}
-                                aria-label={t('detail.for', {
-                                  stamp: stampOfPath(release.path) ?? '',
-                                })}
+                                aria-label={`${t(isOpen ? 'detail.hide' : 'detail.show')}: ${
+                                  stampOfPath(release.path) ?? ''
+                                }`}
                                 onClick={() => setOpenPath(isOpen ? null : release.path)}>
                                 {t(isOpen ? 'detail.hide' : 'detail.show')}
                               </Button>
@@ -332,7 +331,10 @@ export default function ReleasesPage() {
       <AlertDialog
         isOpen={selectedRelease !== null}
         leastDestructiveRef={cancelRef}
-        onClose={() => setSelectedRelease(null)}
+        onClose={() => {
+          // Closing must not look like a cancel while the request is on its way.
+          if (!rollingBack) setSelectedRelease(null);
+        }}
         isCentered>
         <AlertDialogOverlay backdropFilter="blur(4px)">
           <AlertDialogContent borderRadius="16px" boxShadow="0 25px 50px rgba(0,0,0,0.2)">
@@ -365,6 +367,7 @@ export default function ReleasesPage() {
             <AlertDialogFooter gap={2}>
               <Button
                 ref={cancelRef}
+                isDisabled={rollingBack}
                 onClick={() => setSelectedRelease(null)}
                 variant="ghost"
                 borderRadius="8px">
