@@ -29,6 +29,7 @@ Development requires Docker running (for the PostgreSQL container). The `npm run
 | `assets` | Serves individual assets extracted from update zip bundles |
 | `upload` | Receives new update bundles (protected by UPLOAD_KEY) |
 | `releases` | Lists all releases with metadata |
+| `release-detail` | What one release zip holds per platform (bundle file, sizes, asset count) and whether each bundle differs from the release before. Reads the zip outside `ZipHelper`'s cache and keeps only the summary |
 | `rollback` | Creates rollback by copying a previous release with new timestamp |
 | `login` | Password auth against ADMIN_PASSWORD env var |
 | `logout` | Clears the admin session cookie |
@@ -52,8 +53,14 @@ Development requires Docker running (for the PostgreSQL container). The `npm run
 ### Frontend (`pages/` + `components/`)
 
 - `/` - Login page (password checked against ADMIN_PASSWORD env var)
-- `/dashboard` - Metrics cards (total releases, downloads by platform)
-- `/releases` - Release table with rollback actions. "Active" is the latest stamp of each runtime (the rule the manifest uses); Rollback is hidden there. "Update ID" shows the first 8 characters of the id devices report; see "Upgrading an existing deployment" for older rows.
+- `/dashboard` - "Live now" table (the release each app version is served, with what changed per platform), a short explanation of where updates go, totals, and a read-only "Server settings" card (host, storage, database, signing on/off with the public key fingerprint: first 16 hex of the SHA-256 of the SPKI DER, the value `openssl pkey -pubin -outform DER | shasum -a 256` gives for the app's certificate).
+- `/releases` - Release history per app version (runtime), newest first. "Live" is the latest stamp of each runtime (the rule the manifest uses); Rollback is hidden there. The platform cell says per platform what the release carries and how often it was sent; the commit is under the release name and the zip size in the Details row, which calls `release-detail`. The tables must fit a 1440px window without a horizontal scroll. The short id under the release name is the first 8 characters of the id devices report; see "Upgrading an existing deployment" for older rows.
+
+**Language**: Korean by default, English when the `xavia_lang=en` cookie is set (the sidebar switch sets it and reloads). All UI text is in `components/i18n.tsx`, one flat dictionary per language; a test keeps the two key sets and their placeholders equal. Every page's `getServerSideProps` returns `pageInfoProps(context)` (language, host), which `_app.tsx` puts in `PageContext`; read it with `usePage()`. API error strings stay English and are mapped to dictionary keys in the UI.
+
+**What a row says about platforms** comes from the stored commit message, not from the zip (`apiUtils/helpers/releaseInfo.ts`, browser-safe): the rollback route writes `rollback to <stamp>: `, and the app's publish script writes `[<P> only, <O> <- <stamp>] ` for a one-platform publish. Keep those two formats and the parser in step.
+
+**Sidebar badge**: "development server" when the HOST name has a `dev` label (`ota-dev.…`, `dev.…`) or is localhost, otherwise "production server".
 
 Auth is a server-side HMAC-signed session cookie (`xavia_admin_session`, `apiUtils/helpers/AuthHelper.ts`): `/api/login` sets it, `/api/logout` clears it, admin APIs (`releases`, `rollback`, `tracking/*`) call `requireAdminApiAuth`, and the `dashboard`/`releases` pages use `requireAdminPageAuth`. Signing secret: `ADMIN_SESSION_SECRET` (falls back to `ADMIN_PASSWORD`). `ProtectedRoute` is a pass-through.
 
