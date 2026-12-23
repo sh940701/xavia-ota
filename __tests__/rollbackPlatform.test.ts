@@ -61,9 +61,7 @@ describe('Platform rollback API', () => {
     }),
   };
   const database = {
-    getReleaseByPath: jest.fn(async (path: string) =>
-      rows[path] ? { path, ...rows[path] } : null
-    ),
+    listReleases: jest.fn(async () => Object.keys(rows).map((path) => ({ path, ...rows[path] }))),
     createRelease: jest.fn(async (release: unknown) => release),
   };
 
